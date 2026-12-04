@@ -1,7 +1,7 @@
-import { emojiField, sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
+import { avatarHtml, fitPhoto, emojiField, sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
   isHttp, formObj, fmtDT, toLocalInput, timeAgo, metricOf, METRICS, fmtAmt, EVENT_CATS, fmtEventDates, occurrences, recurrenceLabel } from './lib.js';
 
-const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['meetups', 'Meetups'], ['events', 'Events'], ['news', 'News'], ['invite', 'Invite'], ['emails', 'Emails'], ['club', 'Club info']]
+const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['meetups', 'Meetups'], ['events', 'Events'], ['news', 'News'], ['invite', 'Invite'], ['emails', 'Emails'], ['members', 'Members'], ['moderation', 'Moderation'], ['gear', 'Gear'], ['club', 'Club info']]
   .map(([k, l]) => `<a href="#/admin${k ? '/' + k : ''}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 const hqHead = (on, title) => `<div class="cover" style="padding-bottom:0"><div class="eyebrow">Admin</div><h1 style="font-size:clamp(34px,5vw,54px)">${title}</h1></div>${hqTabs(on)}`;
 
@@ -330,6 +330,8 @@ export async function adminEvents(app, alive) {
   if (!alive()) return; if (ev.error) throw ev.error;
   const cnt = {}; (at.data || []).forEach((a) => { (cnt[a.event_id] ||= { going: 0, interested: 0 })[a.status]++; });
   let editing = null; const t = today();
+  const isUp = (x) => (x.ends_on || x.starts_on) >= t;
+  ev.data = [...ev.data.filter(isUp).sort((a, b) => a.starts_on.localeCompare(b.starts_on)), ...ev.data.filter((x) => !isUp(x)).sort((a, b) => b.starts_on.localeCompare(a.starts_on))];
   const draw = () => {
     const e = editing || { title: '', category: 'race', emoji: '🏁', description: '', starts_on: '', ends_on: '', time_note: '', location: '', map_url: '', website_url: '', registration_url: '', registration_deadline: '', distances: '', cost: '', links: [], published: true };
     app.innerHTML = `${hqHead('events', 'Races, camps & big events')}
@@ -455,6 +457,159 @@ export async function adminInvite(app, alive) {
   app.querySelectorAll('[data-re]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true; try { await send([b.dataset.re], ''); toast('Invite resent'); adminInvite(app, alive); } catch (err) { toast(err.message, 'err'); b.disabled = false; }
   }));
+}
+
+
+const csvDownload = (name, rows) => {
+  const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([rows.map((r) => r.map(q).join(',')).join('\n')], { type: 'text/csv' }));
+  a.download = name; a.click();
+};
+
+/* ===================== members ===================== */
+export async function adminMembers(app, alive) {
+  const [pr, cur, parts] = await Promise.all([
+    sb.from('profiles').select('*').order('created_at', { ascending: false }),
+    sb.from('league_settings').select('terms_version').eq('id', 1).maybeSingle(),
+    sb.from('challenge_participants').select('user_id'),
+  ]);
+  if (!alive()) return; if (pr.error) throw pr.error;
+  const ver = cur.data?.terms_version || 1, joined = {};
+  (parts.data || []).forEach((p) => { joined[p.user_id] = (joined[p.user_id] || 0) + 1; });
+  let q = '';
+  const draw = () => {
+    const list = pr.data.filter((m) => !q || `${m.display_name} ${m.email}`.toLowerCase().includes(q));
+    app.querySelector('#mlist').innerHTML = list.length ? `<div class="card" style="padding:8px 14px;overflow:auto"><table><thead><tr><th>Member</th><th>Joined</th><th>Challenges</th><th>Waiver</th><th></th></tr></thead><tbody>
+      ${list.map((m) => `<tr><td><div class="row" style="gap:10px;flex-wrap:nowrap">${avatarHtml(m.display_name, m.avatar_url, 'sm')}<div><b>${esc(m.display_name)}</b>${m.muted ? ' <span class="pill">Muted</span>' : ''}<div class="muted small">${esc(m.email)}</div></div></div></td>
+        <td class="muted small">${fmtDate(m.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="num">${joined[m.id] || 0}</td>
+        <td class="small">${m.accepted_terms_version >= ver ? `<span title="${esc(m.waiver_signed_name)}">✓ ${esc(m.waiver_signed_name || '')}</span>` : '<span class="muted">Not yet</span>'}</td>
+        <td class="num" style="white-space:nowrap"><button class="btn ghost sm" data-mute="${m.id}">${m.muted ? 'Unmute' : 'Mute'}</button> <button class="btn danger sm" data-rm="${m.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No one matches.</div>';
+  };
+  app.innerHTML = `${hqHead('members', 'Members')}
+  <div class="row between" style="margin:18px 0 12px"><input id="msearch" type="search" placeholder="Search name or email…" style="max-width:340px">
+    <div class="row"><span class="muted small" id="mcount">${pr.data.length} members</span><button class="btn ghost sm" id="mcsv">⬇ Export CSV</button></div></div>
+  <div id="mlist"></div>
+  <p class="muted small" style="margin-top:12px"><b>Mute</b> stops someone from posting in chat or the Trail Log (they can still read). <b>Remove</b> deletes their account and everything they posted. This can't be undone.</p>`;
+  draw();
+  app.querySelector('#msearch').oninput = (e) => { q = e.target.value.trim().toLowerCase(); draw(); };
+  app.querySelector('#mcsv').onclick = () => csvDownload('members.csv', [['Name', 'Email', 'Joined', 'Waiver version', 'Signed name', 'Weekly recap', 'Announcements'],
+    ...pr.data.map((m) => [m.display_name, m.email, m.created_at.slice(0, 10), m.accepted_terms_version, m.waiver_signed_name, m.recap_opt_in ? 'yes' : 'no', m.email_opt_in ? 'yes' : 'no'])]);
+  app.onclick = async (e) => {
+    const mb = e.target.closest('[data-mute]'), rb = e.target.closest('[data-rm]');
+    if (mb) {
+      const m = pr.data.find((x) => x.id === mb.dataset.mute), to = !m.muted;
+      const { error } = await sb.from('profiles').update({ muted: to }).eq('id', m.id);
+      if (error) return toast(error.message, 'err'); m.muted = to; toast(to ? `${m.display_name} muted` : `${m.display_name} unmuted`); draw();
+    }
+    if (rb) {
+      const m = pr.data.find((x) => x.id === rb.dataset.rm);
+      if (!confirm(`Permanently remove ${m.display_name} (${m.email})?\nTheir account, posts, chat messages and RSVPs will be deleted.`)) return;
+      rb.disabled = true;
+      const { data, error } = await sb.functions.invoke('admin-members', { body: { action: 'delete', user_id: m.id } });
+      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} rb.disabled = false; return toast(msg, 'err'); }
+      pr.data.splice(pr.data.indexOf(m), 1); toast('Member removed'); app.querySelector('#mcount').textContent = `${pr.data.length} members`; draw();
+    }
+  };
+}
+
+/* ===================== moderation ===================== */
+export async function adminModeration(app, alive) {
+  const [chat, posts, pr] = await Promise.all([
+    sb.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(60),
+    sb.from('posts').select('*').order('created_at', { ascending: false }).limit(40),
+    sb.from('profiles').select('id,display_name,muted'),
+  ]);
+  if (!alive()) return; for (const r of [chat, posts, pr]) if (r.error) throw r.error;
+  const who = new Map(pr.data.map((p) => [p.id, p]));
+  const draw = () => {
+    const name = (id) => esc(who.get(id)?.display_name || 'Unknown');
+    const muteBtn = (id) => who.get(id) ? `<button class="btn ghost sm" data-mute="${id}">${who.get(id).muted ? 'Unmute' : 'Mute author'}</button>` : '';
+    app.querySelector('#modbody').innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr));align-items:start">
+      <section><h3 style="margin-bottom:12px">Latest chat</h3>${chat.data.length ? chat.data.map((m) => `<div class="card" style="margin-bottom:10px;padding:12px 14px"><div class="row between"><b>${name(m.user_id)}</b><span class="muted small">${timeAgo(m.created_at)}</span></div>
+        <div style="margin:6px 0;word-break:break-word">${esc(m.body)}</div><div class="row">${muteBtn(m.user_id)}<button class="btn danger sm" data-delchat="${m.id}">Delete</button></div></div>`).join('') : '<div class="empty">No chat yet.</div>'}</section>
+      <section><h3 style="margin-bottom:12px">Latest Trail Log posts</h3>${posts.data.length ? posts.data.map((m) => `<div class="card" style="margin-bottom:10px;padding:12px 14px"><div class="row between"><b>${name(m.user_id)}</b><span class="muted small">${timeAgo(m.created_at)}</span></div>
+        ${m.body ? `<div style="margin:6px 0;word-break:break-word">${esc(m.body)}</div>` : ''}${isHttp(m.photo_url) ? `<img src="${esc(m.photo_url)}" alt="" style="max-width:100%;max-height:220px;border-radius:10px;margin:6px 0" loading="lazy">` : ''}
+        <div class="row">${muteBtn(m.user_id)}<button class="btn danger sm" data-delpost="${m.id}" data-photo="${esc(m.photo_url)}">Delete</button></div></div>`).join('') : '<div class="empty">No posts yet.</div>'}</section></div>`;
+  };
+  app.innerHTML = `${hqHead('moderation', 'Moderation')}<p class="muted" style="max-width:640px;margin-top:14px">Remove anything that doesn't belong, or mute someone so they can't post. Members can also delete their own messages.</p><div id="modbody" style="margin-top:16px"></div>`;
+  draw();
+  app.onclick = async (e) => {
+    const d = e.target.closest('[data-delchat]'), dp = e.target.closest('[data-delpost]'), mu = e.target.closest('[data-mute]');
+    if (d && confirm('Delete this message?')) {
+      const { error } = await sb.from('chat_messages').delete().eq('id', d.dataset.delchat); if (error) return toast(error.message, 'err');
+      chat.data.splice(chat.data.findIndex((x) => x.id === d.dataset.delchat), 1); toast('Deleted'); draw();
+    }
+    if (dp && confirm('Delete this post?')) {
+      const { error } = await sb.from('posts').delete().eq('id', dp.dataset.delpost); if (error) return toast(error.message, 'err');
+      const i = String(dp.dataset.photo).indexOf('/post-photos/'); if (i >= 0) await sb.storage.from('post-photos').remove([decodeURIComponent(dp.dataset.photo.slice(i + 13).split('?')[0])]);
+      posts.data.splice(posts.data.findIndex((x) => x.id === dp.dataset.delpost), 1); toast('Deleted'); draw();
+    }
+    if (mu) {
+      const p = who.get(mu.dataset.mute), to = !p.muted;
+      const { error } = await sb.from('profiles').update({ muted: to }).eq('id', p.id); if (error) return toast(error.message, 'err');
+      p.muted = to; toast(to ? `${p.display_name} muted` : `${p.display_name} unmuted`); draw();
+    }
+  };
+}
+
+/* ===================== gear / swag ===================== */
+export async function adminGear(app, alive) {
+  const [it, rq, set] = await Promise.all([
+    sb.from('gear_items').select('*').order('sort').order('created_at', { ascending: false }),
+    sb.from('gear_requests').select('*, profiles(display_name,email)').order('created_at'),
+    sb.from('league_settings').select('gear_note').eq('id', 1).maybeSingle(),
+  ]);
+  if (!alive()) return; for (const r of [it, rq, set]) if (r.error) throw r.error;
+  let editing = null, blob = null;
+  const money = (n) => (n == null ? '' : `$${Number(n).toFixed(2).replace(/\.00$/, '')}`);
+  const draw = () => {
+    const e = editing || { name: '', description: '', price: '', sizes: [], available: true, photo_url: '' };
+    app.innerHTML = `${hqHead('gear', 'Gear & swag')}
+    <p class="muted" style="max-width:680px;margin-top:14px">List shirts, stickers, hats. Members reserve what they want with a size, you see the totals, then place one group order.</p>
+    <form id="gnote" class="card" style="margin-top:14px"><div class="field"><label>Note shown above the gear page (payment, pickup, timing)</label><textarea name="gear_note" style="min-height:70px">${esc(set.data?.gear_note || '')}</textarea></div><button class="btn ghost sm">Save note</button></form>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr));align-items:start;margin-top:18px">
+    <section><h3 style="margin-bottom:12px">${editing ? 'Edit item' : 'Add an item'}</h3><form id="gf" class="card stack">
+      <div class="field"><label>Name</label><input name="name" required maxlength="80" value="${esc(e.name)}" placeholder="Taco League trucker hat"></div>
+      <div class="fgrid"><div><label>Price (optional)</label><input name="price" type="number" step="0.01" min="0" value="${e.price ?? ''}" placeholder="25"></div>
+        <div><label>Sizes (comma separated)</label><input name="sizes" value="${esc((e.sizes || []).join(', '))}" placeholder="S, M, L, XL (blank if one size)"></div></div>
+      <div class="field"><label>Description</label><textarea name="description" maxlength="600" style="min-height:90px">${esc(e.description)}</textarea></div>
+      <div class="row" style="gap:14px;flex-wrap:nowrap;align-items:center">${isHttp(e.photo_url) ? `<img id="gprev" src="${esc(e.photo_url)}" alt="" style="width:84px;height:84px;object-fit:cover;border-radius:12px">` : '<img id="gprev" alt="" hidden style="width:84px;height:84px;object-fit:cover;border-radius:12px">'}
+        <label class="btn ghost sm" style="cursor:pointer">📷 ${isHttp(e.photo_url) ? 'Change photo' : 'Add photo'}<input id="gphoto" type="file" accept="image/*" hidden></label></div>
+      <label class="check"><input type="checkbox" name="available" ${e.available ? 'checked' : ''}> Available to reserve</label>
+      <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add item'}</button>${editing ? '<button type="button" class="btn ghost" id="gcancel">Cancel</button>' : ''}</div></form></section>
+    <section><div class="row between" style="margin-bottom:12px"><h3>Items &amp; reservations</h3>${rq.data.length ? '<button class="btn ghost sm" id="gcsv">⬇ Export reservations</button>' : ''}</div>
+      ${it.data.length ? it.data.map((g) => { const reqs = rq.data.filter((r) => r.item_id === g.id), total = reqs.reduce((n, r) => n + r.qty, 0), bySize = {};
+        reqs.forEach((r) => { const k = r.size || 'One size'; bySize[k] = (bySize[k] || 0) + r.qty; });
+        return `<div class="card" style="margin-bottom:12px"><div class="row between" style="flex-wrap:nowrap;align-items:flex-start"><div><b>${esc(g.name)}</b> ${g.price != null ? `<span class="muted">${money(g.price)}</span>` : ''} ${g.available ? '' : '<span class="pill">Hidden</span>'}
+          <div class="small muted" style="margin-top:4px">${total} reserved${total ? ': ' + Object.entries(bySize).map(([k, n]) => `${esc(k)} ×${n}`).join(', ') : ''}</div></div>${isHttp(g.photo_url) ? `<img src="${esc(g.photo_url)}" alt="" style="width:56px;height:56px;object-fit:cover;border-radius:10px">` : ''}</div>
+          ${reqs.length ? `<details style="margin-top:8px"><summary class="small muted" style="cursor:pointer">Who</summary>${reqs.map((r) => `<div class="small" style="padding:3px 0">${esc(r.profiles?.display_name || '?')} · ${esc(r.size || 'One size')} ×${r.qty} <span class="muted">${esc(r.profiles?.email || '')}</span></div>`).join('')}</details>` : ''}
+          <div class="row" style="margin-top:10px"><button class="btn ghost sm" data-gedit="${g.id}">Edit</button><button class="btn ghost sm" data-gtoggle="${g.id}">${g.available ? 'Hide' : 'Show'}</button><button class="btn danger sm" data-gdel="${g.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No items yet. Add your first one.</div>'}</section></div>`;
+    blob = null;
+    app.querySelector('#gphoto').onchange = async (ev) => { const f = ev.target.files[0]; if (!f) return; try { blob = await fitPhoto(f, 900); const im = app.querySelector('#gprev'); im.src = URL.createObjectURL(blob); im.hidden = false; } catch (er) { toast(er.message, 'err'); } };
+    app.querySelector('#gcancel')?.addEventListener('click', () => { editing = null; draw(); });
+    app.querySelector('#gnote').addEventListener('submit', async (ev) => { ev.preventDefault();
+      const { error } = await sb.from('league_settings').update({ gear_note: formObj(ev.target).gear_note.trim() }).eq('id', 1); if (error) return toast(error.message, 'err'); set.data.gear_note = formObj(ev.target).gear_note.trim(); toast('Saved'); });
+    app.querySelector('#gf').addEventListener('submit', async (ev) => {
+      ev.preventDefault(); const f = formObj(ev.target), btn = ev.target.querySelector('button'); btn.disabled = true;
+      try {
+        let photo_url = e.photo_url || '';
+        if (blob) { const path = `${Date.now()}.jpg`; const up = await sb.storage.from('gear-photos').upload(path, blob, { contentType: 'image/jpeg' }); if (up.error) throw up.error; photo_url = sb.storage.from('gear-photos').getPublicUrl(path).data.publicUrl; }
+        const row = { name: f.name.trim(), description: f.description.trim(), price: f.price === '' ? null : Number(f.price), photo_url, available: !!f.available,
+          sizes: f.sizes.split(',').map((x) => x.trim()).filter(Boolean) };
+        const { error } = editing ? await sb.from('gear_items').update(row).eq('id', editing.id) : await sb.from('gear_items').insert(row);
+        if (error) throw error; toast(editing ? 'Saved' : 'Item added'); editing = null; adminGear(app, alive);
+      } catch (er) { toast(er.message, 'err'); btn.disabled = false; }
+    });
+    app.querySelector('#gcsv')?.addEventListener('click', () => csvDownload('gear-reservations.csv', [['Item', 'Size', 'Qty', 'Name', 'Email', 'Reserved'],
+      ...rq.data.map((r) => [it.data.find((g) => g.id === r.item_id)?.name, r.size || 'One size', r.qty, r.profiles?.display_name, r.profiles?.email, r.created_at.slice(0, 10)])]));
+  };
+  draw();
+  app.onclick = async (e) => {
+    const ed = e.target.closest('[data-gedit]'), tg = e.target.closest('[data-gtoggle]'), dl = e.target.closest('[data-gdel]');
+    if (ed) { editing = it.data.find((g) => g.id === ed.dataset.gedit); draw(); window.scrollTo(0, 0); }
+    if (tg) { const g = it.data.find((x) => x.id === tg.dataset.gtoggle); const { error } = await sb.from('gear_items').update({ available: !g.available }).eq('id', g.id); if (error) return toast(error.message, 'err'); g.available = !g.available; draw(); }
+    if (dl && confirm('Delete this item and its reservations?')) { const { error } = await sb.from('gear_items').delete().eq('id', dl.dataset.gdel); if (error) return toast(error.message, 'err'); toast('Deleted'); adminGear(app, alive); }
+  };
 }
 
 /* ===================== recap & reminder emails ===================== */

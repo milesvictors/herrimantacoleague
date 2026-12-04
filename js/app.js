@@ -1,6 +1,6 @@
 import { sb, configured, ctx, esc, richText, inline, today, fmtDate, fmtRange, fmtN, initials, phase, PHASE_LABEL,
   toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, avatarHtml, squarePhoto, fitPhoto, computeStats, BADGES, METRICS, metricOf, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
-import { adminOverview, adminChallenge, adminMeetups, adminEvents, adminNews, adminInvite, adminEmails, adminClub } from './admin.js';
+import { adminOverview, adminChallenge, adminMeetups, adminEvents, adminNews, adminInvite, adminEmails, adminMembers, adminModeration, adminGear, adminClub } from './admin.js';
 
 const app = document.getElementById('app');
 const navEl = document.getElementById('nav');
@@ -33,6 +33,7 @@ function renderNav() {
        <a href="#/events" class="${on('#/event')}">Events</a>
        <a href="#/members" class="${on('#/member')}">Members</a>
        <a href="#/log" class="${on('#/log')}">Log</a>
+       <a href="#/gear" class="${on('#/gear')}">Gear</a>
        <a href="#/chat" class="${on('#/chat')}">Chat</a>
        ${ctx.isAdmin ? `<a href="#/admin" class="${on('#/admin')}">Admin</a>` : ''}
        <a href="#/profile" class="${on('#/profile')}" title="Profile">${avatarHtml(ctx.profile?.display_name, ctx.profile?.avatar_url)}</a>
@@ -60,6 +61,7 @@ async function route() {
     if (a === 'reset') return resetView();
     if (a === 'terms') { loading(); return await termsPage(my); }
     if (needsTerms()) return termsGate();
+    if (a === 'gear') { if (!ctx.user) return needLogin(); loading(); return await gearView(my); }
     if (a === 'log') { if (!ctx.user) return needLogin(); loading(); return await logView(my); }
     if (a === 'events') { loading(); return await eventsView(my); }
     if (a === 'event' && b) { loading(); return await eventView(b, my); }
@@ -74,7 +76,7 @@ async function route() {
       loading();
       const alive = () => my === tok;
       if (b === 'challenge' && c) return await adminChallenge(app, c, parts[3] || 'details', alive);
-      const hq = { meetups: adminMeetups, events: adminEvents, news: adminNews, invite: adminInvite, emails: adminEmails, club: adminClub }[b];
+      const hq = { meetups: adminMeetups, events: adminEvents, news: adminNews, invite: adminInvite, emails: adminEmails, members: adminMembers, moderation: adminModeration, gear: adminGear, club: adminClub }[b];
       return hq ? await hq(app, alive) : await adminOverview(app, alive);
     }
     loading(); await homeView(my);
@@ -310,7 +312,7 @@ async function homeView(my) {
   const about = (S.about || links.length) ? sec('About the club', `<div class="card rich">${S.about ? richText(S.about) : ''}${links.length ? `<div class="row" style="margin-top:8px">${links.map((l) => `<a class="linkchip" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${stravaInfo(l.url) || /strava/i.test(l.url) ? '🏃' : '🔗'} ${esc(l.label || l.url)}</a>`).join('')}</div>` : ''}</div>`) : '';
   const cta = !authed ? `<section class="section"><div class="hero-card center" style="padding:44px 24px"><h2 style="font-size:44px">Ready to run with us?</h2><p class="lead muted" style="margin:12px auto 22px;max-width:480px">Join the club, get the announcements, and show up. We'll save you a taco.</p><a class="btn" href="#/join">Join the club</a></div></section>` : '';
 
-  app.innerHTML = hero + strip + steps + feat + big + `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">${meet.replace('class="section"', 'class="section" style="margin-top:42px"')}<section class="section"><div class="row between"><h2>Taco Talk</h2></div>${chatBox}</section></div>`
+  app.innerHTML = '<div id="installslot">' + installCard() + '</div>' + hero + strip + steps + feat + big + `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">${meet.replace('class="section"', 'class="section" style="margin-top:42px"')}<section class="section"><div class="row between"><h2>Taco Talk</h2></div>${chatBox}</section></div>`
     + sec('News & announcements', newsBox) + feed + badges + wins + about + why
     + (authed && past.length ? sec('Past challenges', `<div class="grid g2">${past.map((c) => challengeCard(c, counts, myTotals[c.id] || 0)).join('')}</div>`) : '') + cta;
   bindRsvp(); bindFeed(document.getElementById('homefeed'));
@@ -325,7 +327,7 @@ async function eventsView(my) {
   ]);
   if (my !== tok) return; if (mts.error) throw mts.error; if (evs.error) throw evs.error;
   const { rsOf, atOf } = rsvpMaps(rsv.data, att.data);
-  const up = (evs.data || []).filter(isUpcomingEvent), past = (evs.data || []).filter((e) => !isUpcomingEvent(e)).reverse().slice(0, 6);
+  const up = (evs.data || []).filter(isUpcomingEvent), past = (evs.data || []).filter((e) => !isUpcomingEvent(e)).reverse().slice(0, 30);
   const series = (mts.data || []).filter((m) => m.recurrence !== 'none' && (!m.recurrence_until || m.recurrence_until >= today()));
   const occs = upcomingOccurrences(mts.data || [], 90, 40);
   app.innerHTML = `<div class="cover" style="padding-bottom:0"><div class="eyebrow">What's happening</div><h1 style="font-size:clamp(34px,5vw,54px)">Events &amp; meetups</h1>
@@ -390,7 +392,7 @@ async function chatView(my) {
     e.preventDefault(); const f = e.target, text = f.body.value.trim(); if (!text) return;
     f.body.value = '';
     const { data: row, error: err } = await sb.from('chat_messages').insert({ user_id: ctx.user.id, body: text }).select().single();
-    if (err) { toast(err.message, 'err'); f.body.value = text; return; }
+    if (err) { toast(ctx.profile?.muted ? 'An admin has paused your posting for now.' : err.message, 'err'); f.body.value = text; return; }
     add(row);
   });
   box.addEventListener('click', async (e) => {
@@ -521,6 +523,67 @@ function joinBar(c, ph, joined) {
     : '<button class="btn" data-join="join">Join this challenge</button>';
 }
 
+/* ---------------- gear / swag ---------------- */
+async function gearView(my) {
+  const [it, rq, set] = await Promise.all([
+    sb.from('gear_items').select('*').eq('available', true).order('sort').order('created_at', { ascending: false }),
+    sb.from('gear_requests').select('*').eq('user_id', ctx.user.id),
+    sb.from('league_settings').select('gear_note').eq('id', 1).maybeSingle(),
+  ]);
+  if (my !== tok) return; for (const r of [it, rq, set]) if (r.error) throw r.error;
+  const money = (n) => (n == null ? '' : `$${Number(n).toFixed(2).replace(/\.00$/, '')}`);
+  const draw = () => {
+    const mine = rq.data;
+    app.querySelector('#gearlist').innerHTML = it.data.length ? it.data.map((g) => {
+      const my2 = mine.filter((r) => r.item_id === g.id);
+      return `<div class="card gear" data-g="${g.id}">${isHttp(g.photo_url) ? `<img class="gimg" src="${esc(g.photo_url)}" alt="" loading="lazy">` : '<div class="gimg ph">🌮</div>'}
+        <div class="gb"><div class="row between"><h3>${esc(g.name)}</h3>${g.price != null ? `<b class="gprice">${money(g.price)}</b>` : ''}</div>
+        ${g.description ? `<p class="muted small" style="margin:6px 0 10px">${esc(g.description)}</p>` : ''}
+        <div class="row" style="gap:8px;flex-wrap:nowrap">${g.sizes?.length ? `<select class="gsize" aria-label="Size">${g.sizes.map((x) => `<option>${esc(x)}</option>`).join('')}</select>` : ''}
+          <select class="gqty" aria-label="Quantity" style="max-width:90px">${[1, 2, 3, 4, 5].map((n) => `<option>${n}</option>`).join('')}</select>
+          <button class="btn sm" data-reserve="${g.id}">Reserve</button></div>
+        ${my2.length ? `<div class="gmine">${my2.map((r) => `<div class="small">✅ You reserved ${r.size ? esc(r.size) + ' ' : ''}×${r.qty} <button class="linkbtn" data-unres="${r.id}">remove</button></div>`).join('')}</div>` : ''}</div></div>`;
+    }).join('') : '<div class="empty">No gear yet. Check back soon! 🧢</div>';
+  };
+  app.innerHTML = `<div class="cover"><div class="eyebrow">Look the part</div><h1>Gear &amp; swag</h1>${set.data?.gear_note ? `<p class="muted" style="max-width:640px;margin-top:10px">${esc(set.data.gear_note)}</p>` : ''}</div><div id="gearlist" class="grid g3" style="margin-top:20px"></div>`;
+  draw();
+  app.onclick = async (e) => {
+    const rs = e.target.closest('[data-reserve]'), un = e.target.closest('[data-unres]');
+    if (rs) {
+      const card = rs.closest('.gear'), item = rs.dataset.reserve, size = card.querySelector('.gsize')?.value || '', qty = Number(card.querySelector('.gqty').value);
+      rs.disabled = true;
+      const { data, error } = await sb.from('gear_requests').upsert({ item_id: item, user_id: ctx.user.id, size, qty }, { onConflict: 'item_id,user_id,size' }).select().single();
+      rs.disabled = false; if (error) return toast(error.message, 'err');
+      const i = rq.data.findIndex((r) => r.id === data.id); if (i >= 0) rq.data[i] = data; else rq.data.push(data);
+      toast('Reserved 🧢'); draw();
+    }
+    if (un) {
+      const { error } = await sb.from('gear_requests').delete().eq('id', un.dataset.unres); if (error) return toast(error.message, 'err');
+      rq.data = rq.data.filter((r) => r.id !== un.dataset.unres); toast('Removed'); draw();
+    }
+  };
+}
+
+/* ---------------- install to phone (PWA) ---------------- */
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone;
+function installCard(force = false) {
+  if (!ctx.user || standalone() || (!force && localStorage.getItem('hideInstall'))) return '';
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const body = (txt, btns) => `<div class="card installbar"><div>📲 <b>Add the club to your home screen</b><div class="muted small">${txt}</div></div><div class="row">${btns}</div></div>`;
+  const hide = force ? '' : '<button class="btn ghost sm" data-hideinstall>Not now</button>';
+  if (ctx.installEvt) return body('Opens like an app, one tap from your phone.', `<button class="btn sm" data-install>Install</button>${hide}`);
+  if (ios) return body('In Safari, tap the Share button, then <b>Add to Home Screen</b>.', hide);
+  return force ? body('In your browser menu, choose <b>Install app</b> or <b>Add to Home screen</b>.', '') : '';
+}
+const fillInstall = () => { const el = document.getElementById('installslot'); if (el) el.innerHTML = installCard(el.closest('.authbox') !== null); };
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ctx.installEvt = e; fillInstall(); });
+window.addEventListener('appinstalled', () => { ctx.installEvt = null; fillInstall(); toast('Installed! 🌮'); });
+document.addEventListener('click', async (e) => {
+  if (e.target.closest('[data-install]') && ctx.installEvt) { ctx.installEvt.prompt(); await ctx.installEvt.userChoice; ctx.installEvt = null; fillInstall(); }
+  if (e.target.closest('[data-hideinstall]')) { localStorage.setItem('hideInstall', '1'); fillInstall(); }
+});
+if ('serviceWorker' in navigator) window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+
 /* ---------------- trail log: photo posts + kudos ---------------- */
 const photoPath = (u) => { const i = String(u).indexOf('/post-photos/'); return i < 0 ? null : decodeURIComponent(u.slice(i + 13).split('?')[0]); };
 function feedItemHtml(it) {
@@ -594,7 +657,7 @@ async function logView(my) {
       if (er) throw er;
       form.reset(); clearPhoto();
       const r = await sb.rpc('get_feed', { p_limit: PAGE }); items = r.data || items; draw(); toast('Posted 🌮');
-    } catch (err) { toast(err.message, 'err'); }
+    } catch (err) { toast(ctx.profile?.muted ? 'An admin has paused your posting for now.' : err.message, 'err'); }
     btn.disabled = false;
   });
   document.getElementById('more').onclick = async (e) => {
@@ -639,7 +702,7 @@ function termsGate() {
 /* ---------------- profile (edit own) ---------------- */
 function profileView() {
   const p = ctx.profile || {};
-  app.innerHTML = `<div class="authbox card" style="max-width:520px"><div class="row between"><h2>Your profile</h2><a class="btn ghost sm" href="#/member/${ctx.user.id}">View public page</a></div>
+  app.innerHTML = `<div class="authbox card" style="max-width:520px"><div id="installslot" style="margin-bottom:16px">${installCard(true)}</div><div class="row between"><h2>Your profile</h2><a class="btn ghost sm" href="#/member/${ctx.user.id}">View public page</a></div>
    <p class="muted small" style="margin:6px 0 18px">${esc(ctx.user.email)} <span title="Only you and club admins see your email">🔒</span></p>
    <div class="row" style="gap:16px;margin-bottom:18px;flex-wrap:nowrap"><span id="avbox">${avatarHtml(p.display_name, p.avatar_url, 'xl')}</span>
      <div><label class="btn ghost sm" style="cursor:pointer">Upload photo<input id="photo" type="file" accept="image/*" hidden></label>

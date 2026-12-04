@@ -32,7 +32,7 @@ winners and announcement emails.
 - **News** – league-wide posts on the homepage, optionally emailed to all members.
 - **Club info** – Admin → Club info edits the *Why we run* story, Still I Run note, About and links.
 
-Migrations `001`–`012` in `supabase/migrations/`; functions `send-announcement` and `send-invites` in `supabase/functions/`.
+Migrations `001`–`013` in `supabase/migrations/`; functions `send-announcement`, `send-invites`, `club-mailer` and `admin-members` in `supabase/functions/`.
 
 ## Using it
 
