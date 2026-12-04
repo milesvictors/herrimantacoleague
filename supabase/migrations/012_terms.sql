@@ -55,7 +55,7 @@ grant execute on function public.accept_terms(text) to authenticated;
 
 update public.league_settings set
  code_of_conduct = $coc$## Our promise
-The Herriman Taco League is a place where every runner belongs — any pace, any age, any background, any experience. We run, laugh, eat tacos, and look out for each other.
+The Herriman Taco League is a place where every runner belongs, at any pace, any age, any background and any experience. We run, laugh, eat tacos, and look out for each other.
 
 ## Be good to people
 - Treat everyone with kindness and respect, on the trail, at meetups, online and in chat.
