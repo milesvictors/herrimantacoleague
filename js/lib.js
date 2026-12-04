@@ -218,3 +218,36 @@ export function eventAllDayIcs(e) {
   return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(lines.join('\r\n'));
 }
 export const EVENT_CATS = { race: ['🏁', 'Race'], camp: ['⛺', 'Camp'], trip: ['🚐', 'Trip'], social: ['🎉', 'Social'], other: ['⭐', 'Event'] };
+
+/* ---------- emoji picker (admin forms) ---------- */
+const EMOJI_SETS = [
+  ['Tacos & treats', '🌮 🌯 🥑 🌶️ 🍺 🍻 🍕 🍔 🥤 ☕ 🍩 🍪'],
+  ['Running', '🏃 🏃‍♀️ 🏃‍♂️ 👟 🥾 🏅 🥇 🏆 🎖️ 🏁 🔁 ♾️ ⏱️ 📏 🧭 🗺️'],
+  ['Trail & weather', '⛰️ 🏔️ 🗻 🌄 🌅 🌲 🌳 🌵 🏜️ 🏞️ 🪨 🌊 🌙 ☀️ ❄️ 🔥 ⚡ 🌧️'],
+  ['Critters', '🐻 🦅 🦌 🐍 🦎 🐺 🦄 🐢'],
+  ['Fun', '🎉 🎊 💪 🧗 🚐 ⛺ 🔔 🎯 🚀 ⭐ 💥 🤘 😎 🥳 💀 👽 🌈 ❤️'],
+];
+export const emojiField = (name, value = '🌮') => `<span class="emojifield"><input type="hidden" name="${name}" value="${esc(value)}">
+  <button type="button" class="emoji-btn" title="Pick an emoji">${esc(value) || '🌮'}</button>
+  <div class="emoji-pop" hidden>${EMOJI_SETS.map(([t, list]) => `<div class="eh">${t}</div><div class="eg">${list.split(' ').map((e) => `<button type="button" class="emo">${e}</button>`).join('')}</div>`).join('')}
+  <div class="eh">Or use your own</div><input class="emoji-own" maxlength="8" placeholder="Type or paste any emoji"></div></span>`;
+if (typeof document !== 'undefined' && !window.__emojiBound) {
+  window.__emojiBound = true;
+  const closeAll = (except) => document.querySelectorAll('.emoji-pop:not([hidden])').forEach((p) => { if (p !== except) p.hidden = true; });
+  const pick = (field, v) => { v = v.trim(); if (!v) return; field.querySelector('input[type=hidden]').value = v; field.querySelector('.emoji-btn').textContent = v; field.querySelector('.emoji-pop').hidden = true; };
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('.emoji-btn'), field = e.target.closest('.emojifield');
+    if (btn) {
+      const pop = field.querySelector('.emoji-pop'); closeAll(pop); pop.hidden = !pop.hidden;
+      if (!pop.hidden) { const r = btn.getBoundingClientRect(); pop.style.top = Math.min(r.bottom + 6, innerHeight - 330) + 'px'; pop.style.left = Math.max(8, Math.min(r.left, innerWidth - 328)) + 'px'; }
+      return;
+    }
+    const emo = e.target.closest('.emo'); if (emo) return pick(field, emo.textContent);
+    if (!e.target.closest('.emoji-pop')) closeAll();
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') closeAll();
+    if (e.key === 'Enter' && e.target.matches?.('.emoji-own')) { e.preventDefault(); pick(e.target.closest('.emojifield'), e.target.value); }
+  });
+  document.addEventListener('change', (e) => { if (e.target.matches?.('.emoji-own')) pick(e.target.closest('.emojifield'), e.target.value); });
+}

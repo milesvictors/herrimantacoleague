@@ -1,4 +1,4 @@
-import { sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
+import { emojiField, sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
   isHttp, formObj, fmtDT, toLocalInput, timeAgo, metricOf, METRICS, fmtAmt, EVENT_CATS, fmtEventDates, occurrences, recurrenceLabel } from './lib.js';
 
 const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['meetups', 'Meetups'], ['events', 'Events'], ['news', 'News'], ['invite', 'Invite'], ['emails', 'Emails'], ['club', 'Club info']]
@@ -97,7 +97,7 @@ function linkRow(l = {}) {
 async function detailsTab(body, c) {
   body.innerHTML = `<form id="cf" class="stack">
   <div class="card"><div class="fgrid" style="grid-template-columns:80px 1fr 1fr">
-    <div><label>Emoji</label><input name="emoji" value="${esc(c.emoji)}" maxlength="4" style="text-align:center;font-size:22px"></div>
+    <div><label>Emoji</label>${emojiField('emoji', c.emoji)}</div>
     <div style="grid-column:span 2"><label>Title</label><input name="title" required value="${esc(c.title)}" placeholder="January Loop-a-thon"></div></div>
   <div class="field" style="margin-top:14px"><label>Tagline</label><input name="tagline" value="${esc(c.tagline)}" placeholder="How many loops can you stack in 31 days?"></div>
   <div class="fgrid"><div><label>Start date</label><input type="date" name="start_date" required value="${c.start_date}"></div>
@@ -336,7 +336,7 @@ export async function adminEvents(app, alive) {
     <p class="muted" style="max-width:660px">The big stuff: the McMarathon, the Taco Bell 50k, Corre Libre Run Camp. Members can say they're going or interested, and see who else is.</p>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr));align-items:start;margin-top:18px">
     <section><h3 style="margin-bottom:12px">${editing ? 'Edit event' : 'Add an event'}</h3><form id="ef" class="stack">
-      <div class="card"><div class="fgrid" style="grid-template-columns:80px 1fr 1fr"><div><label>Emoji</label><input name="emoji" value="${esc(e.emoji)}" maxlength="4" style="text-align:center;font-size:22px"></div>
+      <div class="card"><div class="fgrid" style="grid-template-columns:80px 1fr 1fr"><div><label>Emoji</label>${emojiField('emoji', e.emoji)}</div>
         <div><label>Title</label><input name="title" required value="${esc(e.title)}" placeholder="Taco Bell 50k"></div>
         <div><label>Type</label><select name="category">${Object.entries(EVENT_CATS).map(([k, [em, l]]) => `<option value="${k}" ${e.category === k ? 'selected' : ''}>${em} ${l}</option>`).join('')}</select></div></div>
         <div class="fgrid" style="margin-top:14px"><div><label>Starts</label><input type="date" name="starts_on" required value="${e.starts_on || ''}"></div><div><label>Ends (multi-day)</label><input type="date" name="ends_on" value="${e.ends_on || ''}"></div>
