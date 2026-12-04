@@ -233,7 +233,7 @@ async function homeView(my) {
   const cta = !authed ? `<section class="section"><div class="hero-card center" style="padding:44px 24px"><h2 style="font-size:44px">Ready to run with us?</h2><p class="lead muted" style="margin:12px auto 22px;max-width:480px">Join the club, get the announcements, and show up. We'll save you a taco.</p><a class="btn" href="#/join">Join the club</a></div></section>` : '';
 
   app.innerHTML = hero + strip + steps + feat + `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">${meet.replace('class="section"', 'class="section" style="margin-top:42px"')}<section class="section"><div class="row between"><h2>Taco Talk</h2></div>${chatBox}</section></div>`
-    + sec('News & announcements', newsBox) + feed + badges + wins + why + about
+    + sec('News & announcements', newsBox) + feed + badges + wins + about + why
     + (authed && past.length ? sec('Past challenges', `<div class="grid g2">${past.map((c) => challengeCard(c, counts, myTotals[c.id] || 0)).join('')}</div>`) : '') + cta;
 
   app.onclick = async (e) => {
