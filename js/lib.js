@@ -39,6 +39,17 @@ export const fmtDate = (s, opts = { month: 'short', day: 'numeric' }) =>
 export const fmtRange = (a, b) =>
   `${fmtDate(a)} – ${fmtDate(b, { month: 'short', day: 'numeric', year: 'numeric' })}`;
 export const fmtN = (n) => Number(n ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
+export const avatarHtml = (name, url, cls = '') => url
+  ? `<span class="avatar ${cls}"><img src="${String(url).replace(/"/g, '&quot;')}" alt="" loading="lazy"></span>`
+  : `<span class="avatar ${cls}">${initials(name).replace(/[<>&]/g, '')}</span>`;
+// Center-crop a photo to a small square JPEG so uploads stay tiny.
+export async function squarePhoto(file, size = 320) {
+  const bmp = await createImageBitmap(file);
+  const side = Math.min(bmp.width, bmp.height), c = document.createElement('canvas');
+  c.width = c.height = size;
+  c.getContext('2d').drawImage(bmp, (bmp.width - side) / 2, (bmp.height - side) / 2, side, side, 0, 0, size, size);
+  return await new Promise((res, rej) => c.toBlob((b) => (b ? res(b) : rej(new Error('Could not read that image'))), 'image/jpeg', 0.86));
+}
 export const initials = (n) => (n || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
 // upcoming | active | ended | draft

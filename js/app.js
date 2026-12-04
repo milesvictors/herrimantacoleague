@@ -1,5 +1,5 @@
 import { sb, configured, ctx, esc, richText, inline, today, fmtDate, fmtRange, fmtN, initials, phase, PHASE_LABEL,
-  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, computeStats, BADGES, METRICS, metricOf, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
+  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, avatarHtml, squarePhoto, computeStats, BADGES, METRICS, metricOf, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
 import { adminOverview, adminChallenge, adminMeetups, adminEvents, adminNews, adminInvite, adminEmails, adminClub } from './admin.js';
 
 const app = document.getElementById('app');
@@ -28,9 +28,10 @@ function renderNav() {
   navEl.innerHTML = ctx.user
     ? `<a href="#/" class="${h === '#/' ? 'on' : ''}">Home</a>
        <a href="#/events" class="${on('#/event')}">Events</a>
+       <a href="#/members" class="${on('#/member')}">Members</a>
        <a href="#/chat" class="${on('#/chat')}">Chat</a>
        ${ctx.isAdmin ? `<a href="#/admin" class="${on('#/admin')}">Admin</a>` : ''}
-       <a href="#/profile" class="${on('#/profile')}" title="Profile"><span class="row" style="gap:8px"><span class="avatar">${esc(initials(ctx.profile?.display_name))}</span></span></a>
+       <a href="#/profile" class="${on('#/profile')}" title="Profile">${avatarHtml(ctx.profile?.display_name, ctx.profile?.avatar_url)}</a>
        <a href="#/" id="signout">Sign out</a>`
     : `<a href="#/login">Sign in</a><a href="#/join" class="btn sm">Join the club</a>`;
   document.getElementById('signout')?.addEventListener('click', async (e) => {
@@ -55,6 +56,8 @@ async function route() {
     if (a === 'reset') return resetView();
     if (a === 'events') { loading(); return await eventsView(my); }
     if (a === 'event' && b) { loading(); return await eventView(b, my); }
+    if (a === 'members') { if (!ctx.user) return needLogin(); loading(); return await membersView(my); }
+    if (a === 'member' && b) { if (!ctx.user) return needLogin(); loading(); return await memberView(b, my); }
     if (a === 'chat') { if (!ctx.user) return needLogin(); loading(); return await chatView(my); }
     if (a === 'profile') { if (!ctx.user) return needLogin(); loading(); return profileView(); }
     if (a === 'challenge' && b) { loading(); return await challengeView(b, my); }
@@ -464,7 +467,7 @@ async function challengeView(id, my) {
     ${!ctx.user ? '<div class="empty">Sign in to see the leaderboard.</div>'
       : !lb.length ? '<div class="empty">No runners yet. Be the first!</div>'
       : `<div class="lb">${lb.map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="bar" style="width:${(Number(r.total_loops) / max) * 100}%"></div>
-          <div class="rank r${i + 1}">${i < 3 && Number(r.total_loops) > 0 ? medal(i + 1) : i + 1}</div><div class="n">${esc(r.display_name)}${r.user_id === ctx.user.id ? ' <span class="muted small">(you)</span>' : ''}</div>
+          <div class="rank r${i + 1}">${i < 3 && Number(r.total_loops) > 0 ? medal(i + 1) : i + 1}</div><div class="n"><a class="plain" href="#/member/${r.user_id}">${esc(r.display_name)}</a>${r.user_id === ctx.user.id ? ' <span class="muted small">(you)</span>' : ''}</div>
           <div class="tot">${fmtN(r.total_loops)}<small>${esc(mt.unit)}</small></div></div>`).join('')}</div>`}
   </section></div>
 
@@ -510,21 +513,89 @@ function joinBar(c, ph, joined) {
     : '<button class="btn" data-join="join">Join this challenge</button>';
 }
 
-/* ---------------- profile ---------------- */
+/* ---------------- profile (edit own) ---------------- */
 function profileView() {
   const p = ctx.profile || {};
-  app.innerHTML = `<div class="authbox card"><h2>Your profile</h2><p class="muted small" style="margin:6px 0 18px">${esc(ctx.user.email)}</p>
+  app.innerHTML = `<div class="authbox card" style="max-width:520px"><div class="row between"><h2>Your profile</h2><a class="btn ghost sm" href="#/member/${ctx.user.id}">View public page</a></div>
+   <p class="muted small" style="margin:6px 0 18px">${esc(ctx.user.email)} <span title="Only you and club admins see your email">🔒</span></p>
+   <div class="row" style="gap:16px;margin-bottom:18px;flex-wrap:nowrap"><span id="avbox">${avatarHtml(p.display_name, p.avatar_url, 'xl')}</span>
+     <div><label class="btn ghost sm" style="cursor:pointer">Upload photo<input id="photo" type="file" accept="image/*" hidden></label>
+     ${p.avatar_url ? ' <button type="button" class="btn danger sm" id="rmphoto">Remove</button>' : ''}<div class="muted small" style="margin-top:6px">Square works best. We shrink it for you.</div></div></div>
    <form id="pf"><div class="field"><label>Display name</label><input name="display_name" required maxlength="40" value="${esc(p.display_name)}"></div>
+   <div class="field"><label>About you</label><textarea name="bio" maxlength="500" placeholder="Why you run, what you're training for, favorite taco…">${esc(p.bio)}</textarea></div>
+   <div class="grid g2" style="gap:12px"><div class="field"><label>Usual pace</label><input name="pace" maxlength="40" placeholder="e.g. 10:30/mi, all paces" value="${esc(p.pace)}"></div>
+   <div class="field"><label>Home trail</label><input name="home_trail" maxlength="80" placeholder="e.g. Rose Canyon" value="${esc(p.home_trail)}"></div></div>
+   <div class="field"><label>Strava profile link</label><input name="strava_url" type="url" maxlength="200" placeholder="https://www.strava.com/athletes/…" value="${esc(p.strava_url)}"></div>
+   <div class="field"><label class="check"><input type="checkbox" name="dir" ${p.show_in_directory !== false ? 'checked' : ''}> Show me in the member directory</label></div>
+   <h3 style="margin:22px 0 10px">Emails</h3>
    <div class="field"><label class="check"><input type="checkbox" name="opt" ${p.email_opt_in !== false ? 'checked' : ''}> Email me challenge announcements</label></div>
    <div class="field"><label class="check"><input type="checkbox" name="recap" ${p.recap_opt_in !== false ? 'checked' : ''}> Weekly recap email (Monday mornings)</label></div>
    <div class="field"><label class="check"><input type="checkbox" name="remind" ${p.reminder_opt_in !== false ? 'checked' : ''}> Reminders for meetups &amp; events I RSVP to</label></div>
    <button class="btn" style="width:100%">Save</button></form></div>`;
+  const setAvatar = async (url) => {
+    const { error } = await sb.from('profiles').update({ avatar_url: url }).eq('id', ctx.user.id);
+    if (error) throw error;
+    await setSession((await sb.auth.getSession()).data.session); profileView();
+  };
+  document.getElementById('photo').addEventListener('change', async (e) => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      toast('Uploading…');
+      const blob = await squarePhoto(file), path = `${ctx.user.id}/avatar.jpg`;
+      const { error } = await sb.storage.from('avatars').upload(path, blob, { upsert: true, contentType: 'image/jpeg', cacheControl: '3600' });
+      if (error) throw error;
+      await setAvatar(sb.storage.from('avatars').getPublicUrl(path).data.publicUrl + '?v=' + Date.now());
+      toast('Photo updated 📸');
+    } catch (err) { toast(err.message, 'err'); }
+  });
+  document.getElementById('rmphoto')?.addEventListener('click', async () => {
+    try { await sb.storage.from('avatars').remove([`${ctx.user.id}/avatar.jpg`]); await setAvatar(''); toast('Photo removed'); } catch (err) { toast(err.message, 'err'); }
+  });
   document.getElementById('pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = formObj(e.target);
-    const { error } = await sb.from('profiles').update({ display_name: f.display_name.trim(), email_opt_in: !!f.opt, recap_opt_in: !!f.recap, reminder_opt_in: !!f.remind }).eq('id', ctx.user.id);
+    const strava = f.strava_url.trim();
+    if (strava && !isHttp(strava)) return toast('Strava link should start with https://', 'err');
+    const { error } = await sb.from('profiles').update({ display_name: f.display_name.trim(), bio: f.bio.trim(), pace: f.pace.trim(), home_trail: f.home_trail.trim(), strava_url: strava,
+      show_in_directory: !!f.dir, email_opt_in: !!f.opt, recap_opt_in: !!f.recap, reminder_opt_in: !!f.remind }).eq('id', ctx.user.id);
     if (error) return toast(error.message, 'err');
     await setSession((await sb.auth.getSession()).data.session); toast('Saved');
   });
+}
+
+/* ---------------- member directory ---------------- */
+async function membersView(my) {
+  const { data, error } = await sb.rpc('get_members');
+  if (my !== tok) return; if (error) throw error;
+  const card = (m) => `<a class="card member" href="#/member/${m.id}">${avatarHtml(m.display_name, m.avatar_url, 'lg')}
+    <div class="mi"><b>${esc(m.display_name)}${m.id === ctx.user.id ? ' <span class="muted small">(you)</span>' : ''}</b>
+    <div class="muted small">${[m.pace, m.home_trail].filter(Boolean).map(esc).join(' · ') || 'Taco Leaguer'}</div>
+    ${m.bio ? `<div class="small bio">${esc(m.bio.length > 90 ? m.bio.slice(0, 90) + '…' : m.bio)}</div>` : ''}</div></a>`;
+  app.innerHTML = `<div class="cover"><div class="eyebrow">The crew</div><h1>Members</h1><p class="muted">${data.length} runner${data.length === 1 ? '' : 's'} and counting. Find a running partner.</p></div>
+    <div class="field" style="max-width:420px;margin-top:18px"><input id="msearch" type="search" placeholder="Search by name, pace or trail…"></div>
+    <div id="mgrid" class="grid g3" style="margin-top:14px"></div>
+    ${data.some((m) => m.id === ctx.user.id) && !ctx.profile?.bio ? '<p class="muted small" style="margin-top:18px">👋 Your card looks empty — <a href="#/profile">add a photo and a bio</a> so people can say hi.</p>' : ''}`;
+  const draw = () => {
+    const q = document.getElementById('msearch').value.trim().toLowerCase();
+    const list = data.filter((m) => !q || [m.display_name, m.pace, m.home_trail, m.bio].join(' ').toLowerCase().includes(q));
+    document.getElementById('mgrid').innerHTML = list.length ? list.map(card).join('') : '<div class="empty">No one matches that.</div>';
+  };
+  document.getElementById('msearch').oninput = draw; draw();
+}
+
+async function memberView(id, my) {
+  const [{ data: ms, error }, st] = await Promise.all([sb.rpc('get_members'), sb.rpc('member_stats', { p_user: id })]);
+  if (my !== tok) return; if (error) throw error;
+  const m = (ms || []).find((x) => x.id === id);
+  if (!m) { app.innerHTML = '<div class="empty">This member isn\'t listed. <a href="#/members">Back to members</a></div>'; return; }
+  const me = m.id === ctx.user.id, stats = st.data || [];
+  app.innerHTML = `<a href="#/members" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← Members</a>
+  <div class="card mprofile">${avatarHtml(m.display_name, m.avatar_url, 'xxl')}
+    <div style="min-width:0"><div class="row between"><h2 style="font-size:38px">${esc(m.display_name)}</h2>${me ? '<a class="btn ghost sm" href="#/profile">Edit profile</a>' : ''}</div>
+    <div class="row" style="gap:8px;margin:8px 0">${m.pace ? `<span class="pill">🏃 ${esc(m.pace)}</span>` : ''}${m.home_trail ? `<span class="pill">📍 ${esc(m.home_trail)}</span>` : ''}<span class="pill">Joined ${fmtDate(m.joined.slice(0, 10), { month: 'short', year: 'numeric' })}</span></div>
+    ${m.bio ? `<p style="white-space:pre-wrap;margin:10px 0">${esc(m.bio)}</p>` : me ? '<p class="muted">Add a bio so people know who you are — <a href="#/profile">edit profile</a>.</p>' : ''}
+    ${isHttp(m.strava_url) ? `<a class="btn ghost sm" href="${esc(m.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</div></div>
+  ${stats.length ? `<section class="section"><h2 style="margin-bottom:14px">In the league</h2><div class="stats">${stats.map((x) => { const mt = METRICS[x.metric] || METRICS.loops;
+    return `<div class="card stat"><b>${fmtAmt(Number(x.total), x.metric).replace(/ \S+$/, '')}</b><span>${esc(mt.label)} · ${x.challenges} challenge${Number(x.challenges) === 1 ? '' : 's'}</span></div>`; }).join('')}</div></section>` : '<p class="muted" style="margin-top:20px">No challenges yet.</p>'}`;
 }
 
 /* ---------------- boot ---------------- */
