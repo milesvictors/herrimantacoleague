@@ -1,5 +1,5 @@
 import { sb, configured, ctx, esc, richText, inline, today, fmtDate, fmtRange, fmtN, initials, phase, PHASE_LABEL,
-  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, avatarHtml, squarePhoto, computeStats, BADGES, METRICS, metricOf, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
+  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, avatarHtml, squarePhoto, fitPhoto, computeStats, BADGES, METRICS, metricOf, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
 import { adminOverview, adminChallenge, adminMeetups, adminEvents, adminNews, adminInvite, adminEmails, adminClub } from './admin.js';
 
 const app = document.getElementById('app');
@@ -18,6 +18,7 @@ async function setSession(session) {
       sb.rpc('is_admin'),
     ]);
     ctx.profile = p; ctx.isAdmin = !!a;
+    ctx.terms = (await sb.from('league_settings').select('code_of_conduct,waiver,terms_version').eq('id', 1).maybeSingle()).data;
   }
   renderNav();
 }
@@ -29,6 +30,7 @@ function renderNav() {
     ? `<a href="#/" class="${h === '#/' ? 'on' : ''}">Home</a>
        <a href="#/events" class="${on('#/event')}">Events</a>
        <a href="#/members" class="${on('#/member')}">Members</a>
+       <a href="#/log" class="${on('#/log')}">Log</a>
        <a href="#/chat" class="${on('#/chat')}">Chat</a>
        ${ctx.isAdmin ? `<a href="#/admin" class="${on('#/admin')}">Admin</a>` : ''}
        <a href="#/profile" class="${on('#/profile')}" title="Profile">${avatarHtml(ctx.profile?.display_name, ctx.profile?.avatar_url)}</a>
@@ -54,6 +56,9 @@ async function route() {
     if (a === 'login') { const up = sessionStorage.getItem('signup'); sessionStorage.removeItem('signup'); return authView(up ? 'up' : 'in'); }
     if (a === 'join') { if (ctx.user) { location.hash = '#/'; return; } return authView('up'); }
     if (a === 'reset') return resetView();
+    if (a === 'terms') { loading(); return await termsPage(my); }
+    if (needsTerms()) return termsGate();
+    if (a === 'log') { if (!ctx.user) return needLogin(); loading(); return await logView(my); }
     if (a === 'events') { loading(); return await eventsView(my); }
     if (a === 'event' && b) { loading(); return await eventView(b, my); }
     if (a === 'members') { if (!ctx.user) return needLogin(); loading(); return await membersView(my); }
@@ -87,6 +92,7 @@ function authView(mode = 'in') {
       ${up ? '<div class="field"><label>Your name</label><input name="name" required maxlength="40" placeholder="Trail name or real name" autocomplete="name"></div>' : ''}
       <div class="field"><label>Email</label><input name="email" type="email" required autocomplete="email"></div>
       ${forgot ? '' : `<div class="field"><label>Password</label><input name="password" type="password" required minlength="6" autocomplete="${up ? 'new-password' : 'current-password'}"></div>`}
+      ${up ? '<p class="small muted" style="margin:0 0 12px">You\'ll be asked to agree to our <a href="#/terms">Code of Conduct &amp; Waiver</a> when you sign in.</p>' : ''}
       <button class="btn" style="width:100%">${forgot ? 'Send reset link' : up ? 'Create account' : 'Sign in'}</button>
     </form>
     ${!up && !forgot ? '<p class="center small" style="margin:16px 0 0"><a href="#" id="fg">Forgot password?</a></p>' : ''}
@@ -220,7 +226,7 @@ async function homeView(my) {
     sb.from('league_settings').select('*').eq('id', 1).maybeSingle(),
     authed ? sb.rpc('get_meetup_rsvps') : none,
     authed ? sb.rpc('get_event_attendees') : none,
-    authed ? sb.rpc('recent_activity', { p_limit: 8 }) : none,
+    authed ? sb.rpc('get_feed', { p_limit: 6 }) : none,
     authed ? sb.rpc('alltime_leaderboard', { p_limit: 5, p_metric: 'loops' }) : none,
     authed ? sb.rpc('alltime_leaderboard', { p_limit: 3, p_metric: 'vert' }) : none,
     authed ? sb.rpc('alltime_leaderboard', { p_limit: 3, p_metric: 'distance' }) : none,
@@ -287,7 +293,7 @@ async function homeView(my) {
   const legendBlock = (mt, rows) => (rows || []).length ? `<div class="small muted" style="margin:10px 0 6px">${mt.icon} ${esc(mt.label)}</div>${rows.map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="rank r${i + 1}">${['🥇', '🥈', '🥉'][i] || i + 1}</div><div class="n">${esc(r.display_name)}</div><div class="tot">${fmtN(r.total_loops)}<small>${esc(mt.unit)}</small></div></div>`).join('')}` : '';
   const legends = [legendBlock(METRICS.loops, lg1.data), legendBlock(METRICS.vert, lg2.data), legendBlock(METRICS.distance, lg3.data)].join('');
   const feed = authed ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start">
-    <section class="section"><h2 style="margin-bottom:14px">Trail Log</h2><div class="card">${(act.data || []).length ? (act.data || []).map((a) => `<div class="mini">🏃 <b>${esc(a.display_name)}</b> logged <b>${esc(fmtAmt(a.loops, METRICS[a.metric] || METRICS.loops))}</b>${a.note ? ` — <span class="muted">“${esc(a.note)}”</span>` : ''} <span class="muted small">· ${timeAgo(a.created_at)}</span></div>`).join('') : '<p class="muted">Progress will show up here as the crew logs it.</p>'}</div></section>
+    <section class="section"><div class="row between" style="margin-bottom:14px"><h2>Trail Log</h2>${authed ? '<a href="#/log" style="color:var(--taco)">Share &amp; see all →</a>' : ''}</div>${(act.data || []).length ? `<div class="feed" id="homefeed">${(act.data || []).map(feedItemHtml).join('')}</div>` : '<div class="card"><p class="muted">Runs and photos will show up here as the crew shares them.</p></div>'}</section>
     <section class="section"><h2 style="margin-bottom:14px">League legends</h2><div class="lb">${legends || '<div class="empty">All-time leaders appear once progress is logged.</div>'}</div></section></div>` : '';
 
   const ms = computeStats(myLogs, metricByCh);
@@ -305,7 +311,7 @@ async function homeView(my) {
   app.innerHTML = hero + strip + steps + feat + big + `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">${meet.replace('class="section"', 'class="section" style="margin-top:42px"')}<section class="section"><div class="row between"><h2>Taco Talk</h2></div>${chatBox}</section></div>`
     + sec('News & announcements', newsBox) + feed + badges + wins + about + why
     + (authed && past.length ? sec('Past challenges', `<div class="grid g2">${past.map((c) => challengeCard(c, counts, myTotals[c.id] || 0)).join('')}</div>`) : '') + cta;
-  bindRsvp();
+  bindRsvp(); bindFeed(document.getElementById('homefeed'));
 }
 
 /* ---------------- events & meetups page ---------------- */
@@ -511,6 +517,121 @@ function joinBar(c, ph, joined) {
   return joined
     ? `<span class="pill active">✓ You're in</span><button class="btn ghost sm" data-join="leave">Leave</button>`
     : '<button class="btn" data-join="join">Join this challenge</button>';
+}
+
+/* ---------------- trail log: photo posts + kudos ---------------- */
+const photoPath = (u) => { const i = String(u).indexOf('/post-photos/'); return i < 0 ? null : decodeURIComponent(u.slice(i + 13).split('?')[0]); };
+function feedItemHtml(it) {
+  const mine = it.user_id === ctx.user?.id, canDel = it.kind === 'post' && (mine || ctx.isAdmin);
+  const mt = METRICS[it.metric] || METRICS.loops;
+  const body = it.kind === 'post'
+    ? `${it.body ? `<div class="fbody">${esc(it.body).replace(/\n/g, '<br>')}</div>` : ''}${isHttp(it.photo_url) ? `<a href="${esc(it.photo_url)}" target="_blank" rel="noopener noreferrer"><img class="fphoto" src="${esc(it.photo_url)}" alt="" loading="lazy"></a>` : ''}`
+    : `<div class="fbody">🏃 Logged <b>${esc(fmtAmt(it.amount, mt))}</b> in <a href="#/challenge/${it.challenge_id}">${esc(it.challenge_title)}</a>${it.note || it.body ? ` — <span class="muted">“${esc(it.body)}”</span>` : ''}${isHttp(it.strava_url) ? ` <a href="${esc(it.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</div>`;
+  return `<div class="fitem card" data-fid="${it.kind}:${it.id}"><div class="fh">${avatarHtml(it.display_name, it.avatar_url)}<div class="fw"><a class="plain" href="#/member/${it.user_id}"><b>${esc(it.display_name)}</b></a><div class="muted small">${timeAgo(it.created_at)}</div></div>${canDel ? `<button class="btn danger sm" data-delpost="${it.id}" data-photo="${esc(it.photo_url)}">Delete</button>` : ''}</div>
+    ${body}<div class="fa"><button class="kudo ${it.i_kudoed ? 'on' : ''}" data-kudo="${it.kind}:${it.id}" data-n="${it.kudos}">👏 <span class="kn">${Number(it.kudos) || ''}</span> <small>${it.i_kudoed ? 'Kudos!' : 'Kudos'}</small></button></div></div>`;
+}
+function bindFeed(el) {
+  if (!el) return;
+  el.onclick = async (e) => {
+    const k = e.target.closest('[data-kudo]');
+    if (k) {
+      const [type, id] = k.dataset.kudo.split(':'), on = !k.classList.contains('on');
+      const paint = (v, n) => { k.classList.toggle('on', v); k.dataset.n = n; k.querySelector('.kn').textContent = n > 0 ? n : ''; k.querySelector('small').textContent = v ? 'Kudos!' : 'Kudos'; };
+      const n0 = Number(k.dataset.n) || 0; paint(on, n0 + (on ? 1 : -1));
+      const { error } = on ? await sb.from('kudos').insert({ target_type: type, target_id: id, user_id: ctx.user.id })
+        : await sb.from('kudos').delete().eq('target_type', type).eq('target_id', id).eq('user_id', ctx.user.id);
+      if (error) { paint(!on, n0); toast(error.message, 'err'); }
+      return;
+    }
+    const d = e.target.closest('[data-delpost]');
+    if (d && confirm('Delete this post?')) {
+      const { error } = await sb.from('posts').delete().eq('id', d.dataset.delpost);
+      if (error) return toast(error.message, 'err');
+      const path = photoPath(d.dataset.photo); if (path) await sb.storage.from('post-photos').remove([path]);
+      d.closest('.fitem').remove(); toast('Deleted');
+    }
+  };
+}
+
+async function logView(my) {
+  const PAGE = 15;
+  const { data, error } = await sb.rpc('get_feed', { p_limit: PAGE });
+  if (my !== tok) return; if (error) throw error;
+  let items = data || [];
+  app.innerHTML = `<div class="cover"><div class="eyebrow">What the crew is up to</div><h1>Trail Log</h1></div>
+   <form id="pform" class="card composer"><div class="row" style="gap:12px;align-items:flex-start;flex-wrap:nowrap">${avatarHtml(ctx.profile?.display_name, ctx.profile?.avatar_url)}
+     <textarea name="body" maxlength="600" placeholder="Share a run, a trail photo, a taco… 🌮"></textarea></div>
+     <img id="ppreview" class="fphoto" hidden alt="">
+     <div class="row between" style="margin-top:10px"><label class="btn ghost sm" style="cursor:pointer">📷 Add photo<input id="pphoto" type="file" accept="image/*" hidden></label>
+     <div class="row"><button type="button" class="btn ghost sm" id="pclear" hidden>Remove photo</button><button class="btn sm" id="ppost">Post</button></div></div></form>
+   <div class="feed" id="feed" style="margin-top:18px"></div><div class="center" style="margin:18px 0"><button class="btn ghost" id="more" ${items.length < PAGE ? 'hidden' : ''}>Load more</button></div>`;
+  const feed = document.getElementById('feed');
+  const draw = () => { feed.innerHTML = items.length ? items.map(feedItemHtml).join('') : '<div class="empty">Nothing here yet — be the first to post!</div>'; };
+  draw(); bindFeed(feed);
+  let blob = null;
+  const form = document.getElementById('pform'), prev = document.getElementById('ppreview'), clr = document.getElementById('pclear');
+  const clearPhoto = () => { blob = null; prev.hidden = true; clr.hidden = true; document.getElementById('pphoto').value = ''; };
+  clr.onclick = clearPhoto;
+  document.getElementById('pphoto').onchange = async (e) => {
+    const f = e.target.files[0]; if (!f) return;
+    try { blob = await fitPhoto(f); prev.src = URL.createObjectURL(blob); prev.hidden = false; clr.hidden = false; } catch (err) { toast(err.message, 'err'); }
+  };
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault(); const body = form.elements.body.value.trim();
+    if (!body && !blob) return toast('Add some words or a photo first', 'err');
+    const btn = document.getElementById('ppost'); btn.disabled = true;
+    try {
+      let photo_url = '';
+      if (blob) {
+        const path = `${ctx.user.id}/${Date.now()}.jpg`;
+        const up = await sb.storage.from('post-photos').upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+        if (up.error) throw up.error;
+        photo_url = sb.storage.from('post-photos').getPublicUrl(path).data.publicUrl;
+      }
+      const { error: er } = await sb.from('posts').insert({ user_id: ctx.user.id, body, photo_url });
+      if (er) throw er;
+      form.reset(); clearPhoto();
+      const r = await sb.rpc('get_feed', { p_limit: PAGE }); items = r.data || items; draw(); toast('Posted 🌮');
+    } catch (err) { toast(err.message, 'err'); }
+    btn.disabled = false;
+  });
+  document.getElementById('more').onclick = async (e) => {
+    const r = await sb.rpc('get_feed', { p_limit: PAGE, p_before: items[items.length - 1].created_at });
+    if (r.error) return toast(r.error.message, 'err');
+    items = items.concat(r.data || []); draw(); if ((r.data || []).length < PAGE) e.target.hidden = true;
+  };
+}
+
+/* ---------------- code of conduct & waiver ---------------- */
+const needsTerms = () => !!(ctx.user && ctx.profile && ctx.terms && (ctx.terms.waiver || ctx.terms.code_of_conduct)
+  && (ctx.profile.accepted_terms_version || 0) < ctx.terms.terms_version);
+
+async function termsPage(my) {
+  const { data, error } = await sb.from('league_settings').select('code_of_conduct,waiver').eq('id', 1).maybeSingle();
+  if (my !== tok) return; if (error) throw error;
+  app.innerHTML = `<div class="cover"><div class="eyebrow">How we do things</div><h1>Code of Conduct &amp; Waiver</h1></div>
+   <div class="card rich" style="margin-top:18px"><h2 style="margin-bottom:8px">Code of conduct</h2>${richText(data?.code_of_conduct)}</div>
+   <div class="card rich" style="margin-top:18px"><h2 style="margin-bottom:8px">Participation waiver</h2>${richText(data?.waiver)}</div>`;
+}
+
+function termsGate() {
+  const t = ctx.terms, upd = (ctx.profile.accepted_terms_version || 0) > 0;
+  app.innerHTML = `<div class="authbox card" style="max-width:720px"><div class="center"><div class="emoji">📜</div><h2 style="margin-top:8px">${upd ? 'We updated our terms' : 'Before you join in'}</h2>
+    <p class="muted small" style="margin:6px 0 18px">Please read and accept the club's code of conduct and waiver. It takes a minute and keeps everyone safe.</p></div>
+    <h3 style="margin-bottom:8px">Code of conduct</h3><div class="termsbox rich">${richText(t.code_of_conduct)}</div>
+    <h3 style="margin:18px 0 8px">Participation waiver</h3><div class="termsbox rich">${richText(t.waiver)}</div>
+    <form id="tf" style="margin-top:18px"><div class="field"><label class="check"><input type="checkbox" name="ok" required> I have read and agree to the Code of Conduct and the Participation Waiver</label></div>
+    <div class="field"><label>Type your full name as your signature</label><input name="name" required minlength="2" maxlength="80" autocomplete="name" value="${esc(ctx.profile.waiver_signed_name || '')}"></div>
+    <button class="btn" style="width:100%">I agree — let's run 🌮</button></form>
+    <p class="center small muted" style="margin-top:14px"><a href="#" id="tsignout">Sign out instead</a></p></div>`;
+  document.getElementById('tsignout').onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); await setSession(null); location.hash = '#/'; route(); };
+  document.getElementById('tf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = formObj(e.target);
+    const { error } = await sb.rpc('accept_terms', { p_name: f.name.trim() });
+    if (error) return toast(error.message, 'err');
+    await setSession((await sb.auth.getSession()).data.session); toast('Thanks — welcome! 🌮');
+    if (location.hash === '#/' || !location.hash) route(); else location.hash = '#/';
+  });
 }
 
 /* ---------------- profile (edit own) ---------------- */

@@ -45,8 +45,8 @@ export async function adminOverview(app, alive) {
       <select id="chSort" style="max-width:190px"><option value="desc">Newest first</option><option value="asc">Oldest first</option></select></div>
     <div id="chList"></div></section>
 
-  <section class="section"><h2 style="margin-bottom:14px">Members</h2><div class="card" style="padding:8px 14px"><table><thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Emails</th></tr></thead><tbody>
-    ${members.data.map((m) => `<tr><td><b>${esc(m.display_name)}</b></td><td class="muted small">${esc(m.email)}</td><td class="muted small">${fmtDate(m.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="small">${m.email_opt_in ? '✓' : '—'}</td></tr>`).join('')}</tbody></table></div></section>`;
+  <section class="section"><h2 style="margin-bottom:14px">Members</h2><div class="card" style="padding:8px 14px"><table><thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Emails</th><th>Terms</th></tr></thead><tbody>
+    ${members.data.map((m) => `<tr><td><b>${esc(m.display_name)}</b></td><td class="muted small">${esc(m.email)}</td><td class="muted small">${fmtDate(m.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="small">${m.email_opt_in ? '✓' : '—'}</td><td class="small" title="${esc(m.waiver_signed_name || '')}">${m.accepted_terms_version ? '✓ v' + m.accepted_terms_version : '—'}</td></tr>`).join('')}</tbody></table></div></section>`;
   drawList();
   document.getElementById('chFilter').onchange = drawList;
   document.getElementById('chSort').onchange = drawList;
@@ -497,7 +497,9 @@ export async function adminEmails(app, alive) {
 export async function adminClub(app, alive) {
   const { data, error } = await sb.from('league_settings').select('*').eq('id', 1).maybeSingle();
   if (!alive()) return; if (error) throw error;
-  const S = { tagline: '', about: '', links: [], why_we_run: '', partner_note: '', ...(data || {}) };
+  const S = { tagline: '', about: '', links: [], why_we_run: '', partner_note: '', code_of_conduct: '', waiver: '', terms_version: 1, ...(data || {}) };
+  const pr = await sb.from('profiles').select('accepted_terms_version'); if (!alive()) return;
+  const acc = (pr.data || []).filter((x) => x.accepted_terms_version >= S.terms_version).length, tot = (pr.data || []).length;
   const row = (l = {}) => `<div class="linkrow" style="grid-template-columns:1fr 2fr auto"><input class="l-label" placeholder="Label (e.g. Strava club)" value="${esc(l.label)}"><input class="l-url" type="url" placeholder="https://…" value="${esc(l.url)}"><button type="button" class="btn danger sm l-del">✕</button></div>`;
   app.innerHTML = `${hqHead('club', 'Club info')}
   <p class="muted" style="max-width:660px">This is the story shown on your public homepage. Make it yours — these are starter drafts.</p>
@@ -508,6 +510,12 @@ export async function adminClub(app, alive) {
    <div class="card"><div class="field"><label>About the club</label><textarea name="about" style="min-height:150px">${esc(S.about)}</textarea></div>
      <h3 style="margin:6px 0">Find us online</h3><p class="muted small">Strava club, Instagram, Still I Run chapter page, etc.</p>
      <div id="links">${(S.links || []).map(row).join('')}</div><button type="button" class="btn ghost sm" id="addl">+ Add link</button></div>
+   <div class="card"><h3 style="margin-bottom:4px">Code of conduct &amp; waiver</h3>
+     <p class="muted small" style="margin-bottom:12px">Every member must agree to these (typing their name) before they can use the site. Currently version ${S.terms_version} — ${acc} of ${tot} members have accepted it. <b>The waiver text is a starting template, not legal advice — have it reviewed</b> (and check whether Still I Run requires its own). Use <code>## Heading</code> and <code>- bullets</code>.</p>
+     <div class="field"><label>Code of conduct</label><textarea name="code_of_conduct" style="min-height:220px">${esc(S.code_of_conduct)}</textarea></div>
+     <div class="field"><label>Participation waiver</label><textarea name="waiver" style="min-height:280px">${esc(S.waiver)}</textarea></div>
+     <div class="field"><label class="check"><input type="checkbox" name="bump"> I changed this in a way that matters — make everyone accept it again</label></div>
+     <div class="small muted">Public copy: <a href="#/terms" target="_blank">#/terms</a>. Signed names and the exact text each person accepted are stored.</div></div>
    <div class="row" style="justify-content:flex-end"><button class="btn">Save club info</button></div></form>`;
   const box = app.querySelector('#links');
   app.querySelector('#addl').onclick = () => box.insertAdjacentHTML('beforeend', row());
@@ -516,7 +524,7 @@ export async function adminClub(app, alive) {
     e.preventDefault(); const f = formObj(e.target);
     const links = [...box.querySelectorAll('.linkrow')].map((r) => ({ label: r.querySelector('.l-label').value.trim(), url: r.querySelector('.l-url').value.trim() })).filter((l) => l.url);
     if (links.some((l) => !isHttp(l.url))) return toast('Links must start with http(s)://', 'err');
-    const { error: er } = await sb.from('league_settings').update({ why_we_run: f.why_we_run, partner_note: f.partner_note.trim(), about: f.about, links }).eq('id', 1);
-    if (er) return toast(er.message, 'err'); toast('Saved ✓');
+    const { error: er } = await sb.from('league_settings').update({ why_we_run: f.why_we_run, partner_note: f.partner_note.trim(), about: f.about, links, code_of_conduct: f.code_of_conduct, waiver: f.waiver, ...(f.bump ? { terms_version: S.terms_version + 1 } : {}) }).eq('id', 1);
+    if (er) return toast(er.message, 'err'); toast(f.bump ? 'Saved — everyone will be asked to accept again' : 'Saved ✓'); if (f.bump) adminClub(app, alive);
   });
 }
