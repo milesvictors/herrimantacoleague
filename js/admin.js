@@ -21,6 +21,16 @@ export async function adminOverview(app, alive) {
   parts.data.forEach((p) => { pc[p.challenge_id] = (pc[p.challenge_id] || 0) + 1; });
   logs.data.forEach((l) => { lc[l.challenge_id] = (lc[l.challenge_id] || 0) + Number(l.loops); });
   const totalEntries = logs.data.length;
+  const drawList = () => {
+    const f = document.getElementById('chFilter').value, dir = document.getElementById('chSort').value;
+    let list = chs.data.filter((c) => f === 'archived' ? c.archived : !c.archived && (f === 'open' || phase(c) === f));
+    list = [...list].sort((a, b) => dir === 'asc' ? a.start_date.localeCompare(b.start_date) : b.start_date.localeCompare(a.start_date));
+    document.getElementById('chList').innerHTML = list.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Challenge</th><th>Dates</th><th>Status</th><th class="num">Runners</th><th class="num">Progress</th><th></th></tr></thead><tbody>
+    ${list.map((c) => `<tr><td><b>${esc(c.emoji)} ${esc(c.title)}</b></td><td class="muted small">${fmtRange(c.start_date, c.end_date)}</td>
+      <td><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span>${c.archived ? ' <span class="pill">Archived</span>' : ''}</td><td class="num">${pc[c.id] || 0}</td><td class="num">${fmtAmt(lc[c.id] || 0, metricOf(c))}</td>
+      <td class="num"><a class="btn ghost sm" href="#/admin/challenge/${c.id}">Manage</a> <button class="btn ghost sm" data-arch="${c.id}" data-to="${c.archived ? 0 : 1}">${c.archived ? 'Restore' : 'Archive'}</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty">No challenges match this filter.</div>';
+  };
 
   app.innerHTML = `
   ${hqHead('', 'League HQ')}
@@ -30,14 +40,24 @@ export async function adminOverview(app, alive) {
     <div class="card stat"><b>${fmtN(totalEntries)}</b><span>Entries logged</span></div></div>
 
   <section class="section"><div class="row between"><h2>Challenges</h2><a class="btn" href="#/admin/challenge/new">+ New challenge</a></div>
-    ${chs.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Challenge</th><th>Dates</th><th>Status</th><th class="num">Runners</th><th class="num">Progress</th><th></th></tr></thead><tbody>
-    ${chs.data.map((c) => `<tr><td><b>${esc(c.emoji)} ${esc(c.title)}</b></td><td class="muted small">${fmtRange(c.start_date, c.end_date)}</td>
-      <td><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span></td><td class="num">${pc[c.id] || 0}</td><td class="num">${fmtAmt(lc[c.id] || 0, metricOf(c))}</td>
-      <td class="num"><a class="btn ghost sm" href="#/admin/challenge/${c.id}">Manage</a></td></tr>`).join('')}</tbody></table></div>`
-      : '<div class="empty">No challenges yet. Create the January one!</div>'}</section>
+    <div class="row" style="gap:10px;margin:12px 0;flex-wrap:wrap">
+      <select id="chFilter" style="max-width:190px"><option value="open">All (not archived)</option><option value="active">Live now</option><option value="upcoming">Upcoming</option><option value="ended">Finished</option><option value="draft">Draft</option><option value="archived">Archived</option></select>
+      <select id="chSort" style="max-width:190px"><option value="desc">Newest first</option><option value="asc">Oldest first</option></select></div>
+    <div id="chList"></div></section>
 
   <section class="section"><h2 style="margin-bottom:14px">Members</h2><div class="card" style="padding:8px 14px"><table><thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Emails</th></tr></thead><tbody>
     ${members.data.map((m) => `<tr><td><b>${esc(m.display_name)}</b></td><td class="muted small">${esc(m.email)}</td><td class="muted small">${fmtDate(m.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="small">${m.email_opt_in ? '✓' : '—'}</td></tr>`).join('')}</tbody></table></div></section>`;
+  drawList();
+  document.getElementById('chFilter').onchange = drawList;
+  document.getElementById('chSort').onchange = drawList;
+  app.onclick = async (e) => {
+    const b = e.target.closest('[data-arch]'); if (!b) return;
+    const to = b.dataset.to === '1';
+    const { error } = await sb.from('challenges').update({ archived: to }).eq('id', b.dataset.arch);
+    if (error) return toast(error.message, 'error');
+    chs.data.find((c) => c.id === b.dataset.arch).archived = to;
+    toast(to ? 'Archived' : 'Restored'); drawList();
+  };
 }
 
 /* ===================== single challenge ===================== */

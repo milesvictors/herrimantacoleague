@@ -206,7 +206,7 @@ const isUpcomingEvent = (e) => (e.ends_on || e.starts_on) >= today();
 async function homeView(my) {
   const authed = !!ctx.user, none = { data: [] };
   const [chs, cnt, parts, logs, mts, evs, news, st, set, rsv, att, act, lg1, lg2, lg3, chat, hof] = await Promise.all([
-    sb.from('challenges').select('*').neq('status', 'draft').order('start_date', { ascending: false }),
+    sb.from('challenges').select('*').neq('status', 'draft').eq('archived', false).order('start_date', { ascending: false }),
     sb.rpc('challenge_counts'),
     authed ? sb.from('challenge_participants').select('challenge_id').eq('user_id', ctx.user.id) : none,
     authed ? sb.from('loop_logs').select('challenge_id,loops,logged_on').eq('user_id', ctx.user.id) : none,
