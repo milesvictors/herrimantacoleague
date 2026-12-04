@@ -7,17 +7,19 @@ const navEl = document.getElementById('nav');
 let tok = 0;
 const loading = () => { app.innerHTML = '<div class="spinner"></div>'; };
 const fail = (e) => { console.error(e); app.innerHTML = `<div class="empty">Something went wrong: ${esc(e.message || e)}</div>`; };
+const av = (id, name, cls = 'sm') => avatarHtml(name, ctx.avatars?.get(id), cls);
 const medal = (n) => ({ 1: '🥇', 2: '🥈', 3: '🥉' }[n] || `#${n}`);
 
 /* ---------------- session ---------------- */
 async function setSession(session) {
-  ctx.user = session?.user ?? null; ctx.profile = null; ctx.isAdmin = false;
+  ctx.user = session?.user ?? null; ctx.profile = null; ctx.isAdmin = false; ctx.avatars = new Map();
   if (ctx.user) {
     const [{ data: p }, { data: a }] = await Promise.all([
       sb.from('profiles').select('*').eq('id', ctx.user.id).maybeSingle(),
       sb.rpc('is_admin'),
     ]);
     ctx.profile = p; ctx.isAdmin = !!a;
+    ctx.avatars = new Map(((await sb.rpc('get_members')).data || []).map((m) => [m.id, m.avatar_url]));
     ctx.terms = (await sb.from('league_settings').select('code_of_conduct,waiver,terms_version').eq('id', 1).maybeSingle()).data;
   }
   renderNav();
@@ -290,7 +292,7 @@ async function homeView(my) {
     : `<div class="card center"><div class="emoji">💬</div><h3 style="margin:10px 0 6px">Taco Talk</h3><p class="muted">The crew group chat — meetup plans, trail beta, loop trash talk.</p><a class="btn" href="#/join">Join to chat</a></div>`;
   const newsBox = (news.data || []).length ? (news.data || []).map((a) => `<div class="ann"><h3>${esc(a.subject)}</h3><div class="small muted" style="margin:2px 0 8px">${timeAgo(a.created_at)}</div><div class="rich">${richText(a.body)}</div></div>`).join('') : '<div class="empty">No news yet. Stay tuned!</div>';
 
-  const legendBlock = (mt, rows) => (rows || []).length ? `<div class="small muted" style="margin:10px 0 6px">${mt.icon} ${esc(mt.label)}</div>${rows.map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="rank r${i + 1}">${['🥇', '🥈', '🥉'][i] || i + 1}</div><div class="n">${esc(r.display_name)}</div><div class="tot">${fmtN(r.total_loops)}<small>${esc(mt.unit)}</small></div></div>`).join('')}` : '';
+  const legendBlock = (mt, rows) => (rows || []).length ? `<div class="small muted" style="margin:10px 0 6px">${mt.icon} ${esc(mt.label)}</div>${rows.map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="rank r${i + 1}">${['🥇', '🥈', '🥉'][i] || i + 1}</div><div class="n">${av(r.user_id, r.display_name)}<a class="plain" href="#/member/${r.user_id}">${esc(r.display_name)}</a></div><div class="tot">${fmtN(r.total_loops)}<small>${esc(mt.unit)}</small></div></div>`).join('')}` : '';
   const legends = [legendBlock(METRICS.loops, lg1.data), legendBlock(METRICS.vert, lg2.data), legendBlock(METRICS.distance, lg3.data)].join('');
   const feed = authed ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start">
     <section class="section"><div class="row between" style="margin-bottom:14px"><h2>Trail Log</h2>${authed ? '<a href="#/log" style="color:var(--taco)">Share &amp; see all →</a>' : ''}</div>${(act.data || []).length ? `<div class="feed" id="homefeed">${(act.data || []).map(feedItemHtml).join('')}</div>` : '<div class="card"><p class="muted">Runs and photos will show up here as the crew shares them.</p></div>'}</section>
@@ -372,7 +374,7 @@ async function chatView(my) {
   const box = document.getElementById('msgs');
   const draw = (stick = true) => {
     const older = more ? '<button class="btn ghost sm" id="older" style="align-self:center">↑ Load earlier messages</button>' : '';
-    box.innerHTML = older + (msgs.length ? msgs.map((m) => `<div class="msg"><div class="av" style="background:${nameColor(m.author_name)}">${esc(initials(m.author_name))}</div>
+    box.innerHTML = older + (msgs.length ? msgs.map((m) => `<div class="msg">${ctx.avatars?.get(m.user_id) ? `<a href="#/member/${m.user_id}" class="av"><img src="${esc(ctx.avatars.get(m.user_id))}" alt=""></a>` : `<a href="#/member/${m.user_id}" class="av" style="background:${nameColor(m.author_name)}">${esc(initials(m.author_name))}</a>`}
       <div class="mb"><div class="mh"><b style="color:${nameColor(m.author_name)}">${esc(m.author_name)}</b><span class="muted small">${timeAgo(m.created_at)}</span>
       ${m.user_id === ctx.user.id || ctx.isAdmin ? `<button class="x" data-del="${m.id}" title="Delete">✕</button>` : ''}</div><div class="mt">${inline(m.body)}</div></div></div>`).join('')
       : '<div class="empty">No messages yet — say hi! 👋</div>');
@@ -473,7 +475,7 @@ async function challengeView(id, my) {
     ${!ctx.user ? '<div class="empty">Sign in to see the leaderboard.</div>'
       : !lb.length ? '<div class="empty">No runners yet. Be the first!</div>'
       : `<div class="lb">${lb.map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="bar" style="width:${(Number(r.total_loops) / max) * 100}%"></div>
-          <div class="rank r${i + 1}">${i < 3 && Number(r.total_loops) > 0 ? medal(i + 1) : i + 1}</div><div class="n"><a class="plain" href="#/member/${r.user_id}">${esc(r.display_name)}</a>${r.user_id === ctx.user.id ? ' <span class="muted small">(you)</span>' : ''}</div>
+          <div class="rank r${i + 1}">${i < 3 && Number(r.total_loops) > 0 ? medal(i + 1) : i + 1}</div><div class="n">${av(r.user_id, r.display_name)}<a class="plain" href="#/member/${r.user_id}">${esc(r.display_name)}</a>${r.user_id === ctx.user.id ? ' <span class="muted small">(you)</span>' : ''}</div>
           <div class="tot">${fmtN(r.total_loops)}<small>${esc(mt.unit)}</small></div></div>`).join('')}</div>`}
   </section></div>
 

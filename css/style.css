@@ -174,3 +174,8 @@ a.plain{color:inherit;text-decoration:none} a.plain:hover{text-decoration:underl
 .termsbox{max-height:230px;overflow:auto;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:rgba(0,0,0,.2);font-size:14px}
 .termsbox h4,.rich h4{margin:14px 0 4px}
 [hidden]{display:none!important}
+
+/* ---- photos in chat + leaderboards ---- */
+.avatar.sm{width:28px;height:28px;font-size:11px}
+.lbrow .n{display:flex;align-items:center;gap:10px;min-width:0}
+.av{overflow:hidden;text-decoration:none} .av img{width:100%;height:100%;object-fit:cover;display:block}
