@@ -201,7 +201,7 @@ async function challengeView(id, my) {
   ${canLog ? `<section class="section"><div class="card"><div class="row between" style="margin-bottom:12px"><h3>Log your loops</h3>
       <div class="stats"><div class="stat"><b style="color:var(--taco)">${fmtN(myTotal)}</b><span>Your loops</span></div>${myRank ? `<div class="stat"><b>${medal(myRank)}</b><span>Rank</span></div>` : ''}</div></div>
     <form id="logf" class="fgrid" style="align-items:end">
-      <div><label>Loops completed</label><input name="loops" type="number" min="0.5" max="100" step="0.5" value="1" required></div>
+      <div><label>Loops completed</label><input name="loops" type="number" min="0.5" max="200" step="0.5" value="1" required></div>
       <div><label>Date</label><input name="logged_on" type="date" min="${c.start_date}" max="${c.end_date < today() ? c.end_date : today()}" value="${today() > c.end_date ? c.end_date : today()}" required></div>
       <div><label>Strava activity link (optional)</label><input name="strava_url" type="url" placeholder="https://strava.com/activities/…"></div>
       <div><label>Note (optional)</label><input name="note" maxlength="140" placeholder="Muddy but worth it"></div>

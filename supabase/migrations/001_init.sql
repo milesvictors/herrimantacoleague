@@ -38,7 +38,7 @@ create table public.loop_logs (
   id uuid primary key default gen_random_uuid(),
   challenge_id uuid not null references public.challenges(id) on delete cascade,
   user_id uuid not null references public.profiles(id) on delete cascade,
-  loops numeric(6,2) not null check (loops > 0 and loops <= 100),
+  loops numeric(6,2) not null check (loops > 0 and loops <= 200),
   logged_on date not null default current_date,
   note text not null default '',
   strava_url text not null default '',
