@@ -128,3 +128,6 @@ footer{margin:80px 0 40px;text-align:center;color:var(--muted);font-size:13px}
 .x{margin-left:auto;background:none;border:0;color:var(--muted);cursor:pointer;opacity:0;font-size:12px} .msg:hover .x{opacity:1} .x:hover{color:var(--red)}
 .chatform{display:flex;gap:10px;padding:12px;border-top:1px solid var(--line);background:rgba(0,0,0,.2)}
 @media(max-width:560px){.hero-card{padding:24px}.event{flex-direction:column}}
+.goal{height:10px;border-radius:99px;background:#0e1510;border:1px solid var(--line);overflow:hidden;margin-top:6px}
+.goal>div{height:100%;background:linear-gradient(90deg,var(--taco),var(--lime));border-radius:99px;transition:width .4s}
+.evcard{display:flex;flex-direction:column} .btn.ghost.on{border-color:var(--gold);color:var(--gold)}

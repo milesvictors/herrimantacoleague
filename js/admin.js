@@ -1,7 +1,7 @@
 import { sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
-  isHttp, formObj, fmtDT, toLocalInput, timeAgo } from './lib.js';
+  isHttp, formObj, fmtDT, toLocalInput, timeAgo, metricOf, METRICS, fmtAmt, EVENT_CATS, fmtEventDates, occurrences, recurrenceLabel } from './lib.js';
 
-const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['events', 'Meetups'], ['news', 'News'], ['invite', 'Invite'], ['club', 'Club info']]
+const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['meetups', 'Meetups'], ['events', 'Events'], ['news', 'News'], ['invite', 'Invite'], ['club', 'Club info']]
   .map(([k, l]) => `<a href="#/admin${k ? '/' + k : ''}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 const hqHead = (on, title) => `<div class="cover" style="padding-bottom:0"><div class="eyebrow">Admin</div><h1 style="font-size:clamp(34px,5vw,54px)">${title}</h1></div>${hqTabs(on)}`;
 
@@ -20,19 +20,19 @@ export async function adminOverview(app, alive) {
   const pc = {}, lc = {};
   parts.data.forEach((p) => { pc[p.challenge_id] = (pc[p.challenge_id] || 0) + 1; });
   logs.data.forEach((l) => { lc[l.challenge_id] = (lc[l.challenge_id] || 0) + Number(l.loops); });
-  const totalLoops = logs.data.reduce((s, l) => s + Number(l.loops), 0);
+  const totalEntries = logs.data.length;
 
   app.innerHTML = `
   ${hqHead('', 'League HQ')}
   <div class="stats" style="margin:22px 0 0">
     <div class="card stat"><b>${members.data.length}</b><span>Members</span></div>
     <div class="card stat"><b>${chs.data.length}</b><span>Challenges</span></div>
-    <div class="card stat"><b>${fmtN(totalLoops)}</b><span>Loops logged</span></div></div>
+    <div class="card stat"><b>${fmtN(totalEntries)}</b><span>Entries logged</span></div></div>
 
   <section class="section"><div class="row between"><h2>Challenges</h2><a class="btn" href="#/admin/challenge/new">+ New challenge</a></div>
-    ${chs.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Challenge</th><th>Dates</th><th>Status</th><th class="num">Runners</th><th class="num">Loops</th><th></th></tr></thead><tbody>
+    ${chs.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Challenge</th><th>Dates</th><th>Status</th><th class="num">Runners</th><th class="num">Progress</th><th></th></tr></thead><tbody>
     ${chs.data.map((c) => `<tr><td><b>${esc(c.emoji)} ${esc(c.title)}</b></td><td class="muted small">${fmtRange(c.start_date, c.end_date)}</td>
-      <td><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span></td><td class="num">${pc[c.id] || 0}</td><td class="num">${fmtN(lc[c.id] || 0)}</td>
+      <td><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span></td><td class="num">${pc[c.id] || 0}</td><td class="num">${fmtAmt(lc[c.id] || 0, metricOf(c))}</td>
       <td class="num"><a class="btn ghost sm" href="#/admin/challenge/${c.id}">Manage</a></td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">No challenges yet. Create the January one!</div>'}</section>
 
@@ -47,7 +47,7 @@ export async function adminChallenge(app, id, tab, alive) {
     const d = new Date(); const next = new Date(d.getFullYear() + (d.getMonth() === 11 ? 1 : 0), (d.getMonth() + 1) % 12, 1);
     const pad = (n) => String(n).padStart(2, '0'); const ymd = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
     const end = new Date(next.getFullYear(), next.getMonth() + 1, 0);
-    c = { id: 'new', title: '', tagline: '', description: '', emoji: '🌮', status: 'draft', start_date: ymd(next), end_date: ymd(end), location: '', loop_distance: '', loop_elevation: '', meetup_info: '', links: [] };
+    c = { id: 'new', title: '', tagline: '', description: '', emoji: '🌮', status: 'draft', start_date: ymd(next), end_date: ymd(end), location: '', loop_distance: '', loop_elevation: '', meetup_info: '', links: [], metric: 'loops', goal: null, max_per_entry: 200 };
     tab = 'details';
   } else {
     const { data, error } = await sb.from('challenges').select('*').eq('id', id).maybeSingle();
@@ -85,9 +85,12 @@ async function detailsTab(body, c) {
     <div><label>Status</label><select name="status">${['draft', 'published', 'completed'].map((s) => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)} — ${STATUS_HELP[s]}</option>`).join('')}</select></div></div></div>
 
   <div class="card"><h3 style="margin-bottom:14px">What's the challenge?</h3>
+    <div class="fgrid" style="margin-bottom:14px"><div><label>What are we counting?</label><select name="metric" id="metric">${Object.values(METRICS).map((m) => `<option value="${m.key}" ${c.metric === m.key ? 'selected' : ''}>${m.icon} ${m.label}</option>`).join('')}</select></div>
+      <div><label>Goal (optional)</label><input name="goal" type="number" min="0" step="any" value="${c.goal ?? ''}" placeholder="e.g. 29032 for an Everesting"></div>
+      <div><label>Max per entry</label><input name="max_per_entry" id="maxper" type="number" min="1" step="any" value="${c.max_per_entry ?? 200}"></div></div>
     <div class="fgrid"><div><label>Start location</label><input name="location" value="${esc(c.location)}" placeholder="Trailhead / parking"></div>
-    <div><label>Loop distance</label><input name="loop_distance" value="${esc(c.loop_distance)}" placeholder="4.2 mi"></div>
-    <div><label>Loop elevation</label><input name="loop_elevation" value="${esc(c.loop_elevation)}" placeholder="850 ft"></div></div>
+    <div><label>Course distance (optional)</label><input name="loop_distance" value="${esc(c.loop_distance)}" placeholder="4.2 mi"></div>
+    <div><label>Course elevation (optional)</label><input name="loop_elevation" value="${esc(c.loop_elevation)}" placeholder="850 ft"></div></div>
     <div class="field" style="margin-top:14px"><label>Details &amp; rules</label><textarea name="description" style="min-height:180px" placeholder="## How it works&#10;- Run the loop as many times as you can&#10;- Log each loop after you finish&#10;&#10;## Rules&#10;Must follow the official route.">${esc(c.description)}</textarea>
     <div class="small muted" style="margin-top:6px">Tip: <code>## Heading</code>, <code>- bullets</code> and pasted links are supported.</div></div>
     <div class="field"><label>Meetups &amp; group runs</label><textarea name="meetup_info" placeholder="Saturdays 7am at the trailhead…">${esc(c.meetup_info)}</textarea></div></div>
@@ -99,6 +102,7 @@ async function detailsTab(body, c) {
   <div class="row between"><div>${c.id !== 'new' ? '<button type="button" class="btn danger" id="delc">Delete challenge</button>' : ''}</div><button class="btn">${c.id === 'new' ? 'Create challenge' : 'Save changes'}</button></div></form>`;
 
   const linksEl = body.querySelector('#links');
+  body.querySelector('#metric').addEventListener('change', (e) => { body.querySelector('#maxper').value = METRICS[e.target.value].max; });
   body.querySelector('#addlink').onclick = () => linksEl.insertAdjacentHTML('beforeend', linkRow());
   linksEl.addEventListener('click', (e) => { if (e.target.closest('.l-del')) e.target.closest('.linkrow').remove(); });
   body.querySelector('#delc')?.addEventListener('click', async () => {
@@ -113,7 +117,7 @@ async function detailsTab(body, c) {
       label: r.querySelector('.l-label').value.trim(), url: r.querySelector('.l-url').value.trim(), embed: r.querySelector('.l-embed').checked,
     })).filter((l) => l.url);
     if (links.some((l) => !isHttp(l.url))) return toast('Links must start with http:// or https://', 'err');
-    const row = { title: f.title.trim(), tagline: f.tagline.trim(), emoji: f.emoji.trim() || '🌮', start_date: f.start_date, end_date: f.end_date, status: f.status,
+    const row = { metric: f.metric, goal: f.goal ? Number(f.goal) : null, max_per_entry: Number(f.max_per_entry) || METRICS[f.metric].max, title: f.title.trim(), tagline: f.tagline.trim(), emoji: f.emoji.trim() || '🌮', start_date: f.start_date, end_date: f.end_date, status: f.status,
       location: f.location.trim(), loop_distance: f.loop_distance.trim(), loop_elevation: f.loop_elevation.trim(), description: f.description, meetup_info: f.meetup_info, links };
     const q = c.id === 'new' ? sb.from('challenges').insert(row).select().single() : sb.from('challenges').update(row).eq('id', c.id).select().single();
     const { data, error } = await q; if (error) return toast(error.message, 'err');
@@ -123,6 +127,7 @@ async function detailsTab(body, c) {
 
 /* ---------- leaderboard & logs ---------- */
 async function leaderboardTab(body, c, alive) {
+  const mt = metricOf(c);
   const [lb, logs] = await Promise.all([
     sb.rpc('get_leaderboard', { p_challenge: c.id }),
     sb.from('loop_logs').select('*, profiles(display_name,email)').eq('challenge_id', c.id).order('logged_on', { ascending: false }).order('created_at', { ascending: false }),
@@ -131,14 +136,14 @@ async function leaderboardTab(body, c, alive) {
   const rows = lb.data || [];
   body.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">
    <section><h3 style="margin-bottom:12px">Leaderboard (${rows.length} runners)</h3>
-    ${rows.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>#</th><th>Runner</th><th class="num">Loops</th><th class="num">Entries</th><th>Last</th></tr></thead><tbody>
+    ${rows.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>#</th><th>Runner</th><th class="num">${esc(mt.short)}</th><th class="num">Entries</th><th>Last</th></tr></thead><tbody>
       ${rows.map((r, i) => `<tr><td class="rank r${i + 1}" style="text-align:left">${i + 1}</td><td><b>${esc(r.display_name)}</b></td><td class="num"><b>${fmtN(r.total_loops)}</b></td><td class="num muted">${r.entries}</td><td class="muted small">${r.last_logged ? fmtDate(r.last_logged) : '—'}</td></tr>`).join('')}</tbody></table></div>
       <button class="btn ghost sm" id="csv" style="margin-top:12px">⬇ Export CSV</button>` : '<div class="empty">Nobody has joined yet.</div>'}</section>
-   <section><h3 style="margin-bottom:12px">Add / adjust loops</h3><form id="addlog" class="card"><div class="field"><label>Runner</label><select name="user_id" required>${rows.map((r) => `<option value="${r.user_id}">${esc(r.display_name)}</option>`).join('')}</select></div>
-     <div class="fgrid"><div><label>Loops</label><input name="loops" type="number" step="0.5" min="0.5" max="200" value="1" required></div><div><label>Date</label><input name="logged_on" type="date" value="${today() > c.end_date ? c.end_date : today() < c.start_date ? c.start_date : today()}" required></div></div>
+   <section><h3 style="margin-bottom:12px">Add / adjust ${esc(mt.short.toLowerCase())}</h3><form id="addlog" class="card"><div class="field"><label>Runner</label><select name="user_id" required>${rows.map((r) => `<option value="${r.user_id}">${esc(r.display_name)}</option>`).join('')}</select></div>
+     <div class="fgrid"><div><label>${esc(mt.short)}</label><input name="loops" type="number" step="${mt.step}" min="${mt.min}" max="${Number(c.max_per_entry) || mt.max}" required></div><div><label>Date</label><input name="logged_on" type="date" value="${today() > c.end_date ? c.end_date : today() < c.start_date ? c.start_date : today()}" required></div></div>
      <div class="field" style="margin-top:14px"><label>Note</label><input name="note" placeholder="Added by admin"></div><button class="btn" ${rows.length ? '' : 'disabled'}>Add entry</button></form></section></div>
 
-   <section class="section"><h3 style="margin-bottom:12px">All entries (${logs.data.length})</h3>${logs.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Date</th><th>Runner</th><th class="num">Loops</th><th>Note</th><th></th></tr></thead><tbody>
+   <section class="section"><h3 style="margin-bottom:12px">All entries (${logs.data.length})</h3>${logs.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Date</th><th>Runner</th><th class="num">${esc(mt.short)}</th><th>Note</th><th></th></tr></thead><tbody>
     ${logs.data.map((l) => `<tr><td>${fmtDate(l.logged_on)}</td><td>${esc(l.profiles?.display_name)}</td><td class="num"><b>${fmtN(l.loops)}</b></td><td class="muted small">${esc(l.note)}${isHttp(l.strava_url) ? ` <a href="${esc(l.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</td><td class="num"><button class="btn danger sm" data-del="${l.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No loops logged yet.</div>'}</section>`;
 
   body.querySelector('#addlog').addEventListener('submit', async (e) => {
@@ -153,7 +158,7 @@ async function leaderboardTab(body, c, alive) {
   }));
   body.querySelector('#csv')?.addEventListener('click', () => {
     const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
-    const lines = [['Rank', 'Name', 'Loops', 'Entries'].join(',')].concat(rows.map((r, i) => [i + 1, q(r.display_name), r.total_loops, r.entries].join(',')));
+    const lines = [['Rank', 'Name', mt.short, 'Entries'].join(',')].concat(rows.map((r, i) => [i + 1, q(r.display_name), r.total_loops, r.entries].join(',')));
     const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
     a.download = `${c.title.replace(/\W+/g, '-').toLowerCase()}-leaderboard.csv`; a.click();
   });
@@ -161,6 +166,7 @@ async function leaderboardTab(body, c, alive) {
 
 /* ---------- winners ---------- */
 async function winnersTab(body, c, alive) {
+  const mt = metricOf(c), cat = `Most ${mt.short.toLowerCase()}`;
   const [w, lb] = await Promise.all([
     sb.from('winners').select('*').eq('challenge_id', c.id).order('place', { nullsFirst: false }),
     sb.rpc('get_leaderboard', { p_challenge: c.id }),
@@ -175,7 +181,7 @@ async function winnersTab(body, c, alive) {
     <div class="field"><label>Runner</label><select name="user_id"><option value="">— Type a name instead —</option>${rows.map((r) => `<option value="${r.user_id}" data-n="${esc(r.display_name)}">${esc(r.display_name)} (${fmtN(r.total_loops)} loops)</option>`).join('')}</select></div>
     <div class="field"><label>Or name</label><input name="name" placeholder="Only if not in the list"></div>
     <div class="fgrid"><div><label>Place</label><select name="place"><option value="">None (award)</option><option>1</option><option>2</option><option>3</option></select></div>
-    <div><label>Category</label><input name="category" value="Most loops" required></div></div>
+    <div><label>Category</label><input name="category" value="${esc(cat)}" required></div></div>
     <div class="field" style="margin-top:14px"><label>Note</label><input name="note" placeholder="e.g. 42 loops!"></div><button class="btn">Add winner</button></form></section></div>`;
   const done = (m) => { toast(m); location.reload(); };
   body.querySelector('#wf').addEventListener('submit', async (e) => {
@@ -188,9 +194,9 @@ async function winnersTab(body, c, alive) {
     const { error } = await sb.from('winners').delete().eq('id', b.dataset.del); if (error) return toast(error.message, 'err'); done('Removed');
   }));
   body.querySelector('#auto')?.addEventListener('click', async () => {
-    if (w.data.some((x) => x.category === 'Most loops') && !confirm('Add top 3 again? "Most loops" winners already exist.')) return;
-    const top = rows.filter((r) => Number(r.total_loops) > 0).slice(0, 3).map((r, i) => ({ challenge_id: c.id, user_id: r.user_id, display_name: r.display_name, place: i + 1, category: 'Most loops', note: `${fmtN(r.total_loops)} loops` }));
-    if (!top.length) return toast('No loops logged yet', 'err');
+    if (w.data.some((x) => x.category === cat) && !confirm(`Add top 3 again? "${cat}" winners already exist.`)) return;
+    const top = rows.filter((r) => Number(r.total_loops) > 0).slice(0, 3).map((r, i) => ({ challenge_id: c.id, user_id: r.user_id, display_name: r.display_name, place: i + 1, category: cat, note: fmtAmt(r.total_loops, mt) }));
+    if (!top.length) return toast('Nothing logged yet', 'err');
     const { error } = await sb.from('winners').insert(top); if (error) return toast(error.message, 'err'); done('Top 3 added');
   });
 }
@@ -236,43 +242,122 @@ async function announceTab(body, c, alive) {
 }
 
 
-/* ===================== meetups ===================== */
-export async function adminEvents(app, alive) {
-  const { data, error } = await sb.from('events').select('*').order('starts_at', { ascending: false });
+/* ===================== meetups (casual, optionally recurring) ===================== */
+export async function adminMeetups(app, alive) {
+  const { data, error } = await sb.from('meetups').select('*').order('starts_at', { ascending: false });
   if (!alive()) return; if (error) throw error;
-  const rs = await sb.from('rsvps').select('event_id');
-  const counts = {}; (rs.data || []).forEach((r) => { counts[r.event_id] = (counts[r.event_id] || 0) + 1; });
-  const now = Date.now(); let editing = null;
+  const rs = await sb.from('rsvps').select('meetup_id');
+  const counts = {}; (rs.data || []).forEach((r) => { counts[r.meetup_id] = (counts[r.meetup_id] || 0) + 1; });
+  const now = Date.now(); let editing = null, cancelled = [];
+  const nextOcc = (m) => occurrences(m, new Date(now - 3 * 3600e3), new Date(now + 400 * 86400e3), 1)[0];
   const draw = () => {
-    const e = editing || { title: '', description: '', starts_at: '', location: '', map_url: '' };
-    app.innerHTML = `${hqHead('events', 'Meetups & group runs')}
-    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">
+    const e = editing || { title: '', description: '', starts_at: '', location: '', map_url: '', recurrence: 'none', recurrence_until: '', duration_min: 120 };
+    app.innerHTML = `${hqHead('meetups', 'Meetups & group runs')}
+    <p class="muted" style="max-width:660px">Casual get-togethers — group runs, taco nights. Set one up once and make it repeat weekly, every other week, or monthly. Big races, camps and trips live under <a href="#/admin/events">Events</a>.</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start;margin-top:18px">
     <section><h3 style="margin-bottom:12px">${editing ? 'Edit meetup' : 'Add a meetup'}</h3><form id="ef" class="card">
       <div class="field"><label>Title</label><input name="title" required value="${esc(e.title)}" placeholder="Saturday Taco Loop"></div>
-      <div class="fgrid"><div><label>Date &amp; time</label><input type="datetime-local" name="starts_at" required value="${e.starts_at ? toLocalInput(e.starts_at) : ''}"></div>
-      <div><label>Location</label><input name="location" value="${esc(e.location)}" placeholder="Trailhead / parking lot"></div></div>
+      <div class="fgrid"><div><label>First date &amp; time</label><input type="datetime-local" name="starts_at" required value="${e.starts_at ? toLocalInput(e.starts_at) : ''}"></div>
+      <div><label>Location</label><input name="location" value="${esc(e.location)}" placeholder="Trailhead / Chungas"></div></div>
+      <div class="fgrid" style="margin-top:14px"><div><label>Repeats</label><select name="recurrence" id="rec">${[['none', 'Does not repeat'], ['weekly', 'Every week'], ['biweekly', 'Every 2 weeks'], ['monthly', 'Monthly (same weekday)']].map(([v, l]) => `<option value="${v}" ${e.recurrence === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div id="untilbox" class="${e.recurrence === 'none' ? 'hide' : ''}"><label>Repeat until (optional)</label><input type="date" name="recurrence_until" value="${e.recurrence_until || ''}"></div>
+      <div><label>Length (minutes)</label><input type="number" name="duration_min" min="15" step="15" value="${e.duration_min || 120}"></div></div>
       <div class="field" style="margin-top:14px"><label>Map or Strava route link (optional)</label><input name="map_url" type="url" value="${esc(e.map_url)}" placeholder="https://www.strava.com/routes/…"></div>
       <div class="field"><label>Details</label><textarea name="description" placeholder="Pace, distance, what to bring, where we eat after…">${esc(e.description)}</textarea></div>
-      <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add meetup'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel</button>' : ''}</div></form></section>
-    <section><h3 style="margin-bottom:12px">All meetups</h3>${data.length ? data.map((x) => `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.title)}</b><span class="pill ${new Date(x.starts_at) > now ? 'active' : ''}">${new Date(x.starts_at) > now ? 'Upcoming' : 'Past'}</span></div>
-      <div class="small muted" style="margin:4px 0">${esc(fmtDT(x.starts_at))}${x.location ? ' · ' + esc(x.location) : ''} · ${counts[x.id] || 0} going</div>
-      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`).join('') : '<div class="empty">No meetups yet.</div>'}</section></div>`;
+      ${editing && e.recurrence !== 'none' ? `<div class="field"><label>Upcoming dates — tap to cancel / restore one</label><div class="row" id="occs"></div><div class="small muted" style="margin-top:6px">Cancelled dates are hidden from members and their RSVPs.</div></div>` : ''}
+      <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add meetup'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel editing</button>' : ''}</div></form></section>
+    <section><h3 style="margin-bottom:12px">All meetups</h3>${data.length ? data.map((x) => { const n = nextOcc(x), rec = recurrenceLabel(x); return `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.title)}</b><span class="pill ${n ? 'active' : ''}">${n ? (rec ? 'Repeating' : 'Upcoming') : 'Past'}</span></div>
+      <div class="small muted" style="margin:4px 0">${rec ? '🔁 ' + esc(rec) + '<br>' : ''}${n ? 'Next: ' + esc(fmtDT(n.start.toISOString())) : 'Last: ' + esc(fmtDT(x.starts_at))}${x.location ? ' · ' + esc(x.location) : ''}</div>
+      <div class="small muted">${counts[x.id] || 0} RSVPs total</div>
+      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No meetups yet.</div>'}</section></div>`;
+
+    const recSel = app.querySelector('#rec');
+    recSel.addEventListener('change', () => app.querySelector('#untilbox').classList.toggle('hide', recSel.value === 'none'));
     app.querySelector('#cancel')?.addEventListener('click', () => { editing = null; draw(); });
-    app.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { editing = data.find((x) => x.id === b.dataset.edit); draw(); window.scrollTo(0, 0); }));
+    const occBox = app.querySelector('#occs');
+    if (occBox && editing) {
+      const all = occurrences({ ...editing, cancelled_dates: [] }, new Date(now - 86400e3), new Date(now + 150 * 86400e3), 12);
+      occBox.innerHTML = all.map((o) => `<button type="button" class="btn ghost sm ${cancelled.includes(o.date) ? 'danger' : ''}" data-d="${o.date}">${cancelled.includes(o.date) ? '✕ ' : ''}${esc(o.start.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }))}</button>`).join('') || '<span class="muted small">No upcoming dates.</span>';
+      occBox.addEventListener('click', (ev) => {
+        const b = ev.target.closest('[data-d]'); if (!b) return; const d = b.dataset.d;
+        cancelled = cancelled.includes(d) ? cancelled.filter((x) => x !== d) : [...cancelled, d];
+        const on = cancelled.includes(d); b.classList.toggle('danger', on); b.textContent = (on ? '✕ ' : '') + b.textContent.replace(/^✕ /, '');
+      });
+    }
+    app.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { editing = data.find((x) => x.id === b.dataset.edit); cancelled = [...(editing.cancelled_dates || [])]; draw(); window.scrollTo(0, 0); }));
     app.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm('Delete this meetup and its RSVPs?')) return;
-      const { error: er } = await sb.from('events').delete().eq('id', b.dataset.del); if (er) return toast(er.message, 'err'); toast('Deleted'); adminEvents(app, alive);
+      if (!confirm('Delete this meetup (all its dates) and RSVPs?')) return;
+      const { error: er } = await sb.from('meetups').delete().eq('id', b.dataset.del); if (er) return toast(er.message, 'err'); toast('Deleted'); adminMeetups(app, alive);
     }));
     app.querySelector('#ef').addEventListener('submit', async (ev) => {
       ev.preventDefault(); const f = formObj(ev.target);
       if (f.map_url && !isHttp(f.map_url)) return toast('Link must start with http(s)://', 'err');
-      const row = { title: f.title.trim(), starts_at: new Date(f.starts_at).toISOString(), location: f.location.trim(), map_url: f.map_url.trim(), description: f.description };
-      const { error: er } = editing ? await sb.from('events').update(row).eq('id', editing.id) : await sb.from('events').insert(row);
-      if (er) return toast(er.message, 'err'); toast(editing ? 'Saved ✓' : 'Meetup added 🌮'); adminEvents(app, alive);
+      const start = new Date(f.starts_at);
+      if (f.recurrence !== 'none' && f.recurrence_until && f.recurrence_until < f.starts_at.slice(0, 10)) return toast('"Repeat until" must be after the first date', 'err');
+      const row = { title: f.title.trim(), starts_at: start.toISOString(), location: f.location.trim(), map_url: f.map_url.trim(), description: f.description,
+        recurrence: f.recurrence, recurrence_until: f.recurrence !== 'none' && f.recurrence_until ? f.recurrence_until : null, duration_min: Number(f.duration_min) || 120,
+        cancelled_dates: f.recurrence === 'none' ? [] : cancelled };
+      const { error: er } = editing ? await sb.from('meetups').update(row).eq('id', editing.id) : await sb.from('meetups').insert(row);
+      if (er) return toast(er.message, 'err'); toast(editing ? 'Saved ✓' : 'Meetup added 🌮'); cancelled = []; adminMeetups(app, alive);
     });
   };
   draw();
 }
+
+/* ===================== events (races, camps, trips) ===================== */
+export async function adminEvents(app, alive) {
+  const [ev, at] = await Promise.all([sb.from('events').select('*').order('starts_on', { ascending: false }), sb.from('event_attendees').select('event_id,status')]);
+  if (!alive()) return; if (ev.error) throw ev.error;
+  const cnt = {}; (at.data || []).forEach((a) => { (cnt[a.event_id] ||= { going: 0, interested: 0 })[a.status]++; });
+  let editing = null; const t = today();
+  const draw = () => {
+    const e = editing || { title: '', category: 'race', emoji: '🏁', description: '', starts_on: '', ends_on: '', time_note: '', location: '', map_url: '', website_url: '', registration_url: '', registration_deadline: '', distances: '', cost: '', links: [], published: true };
+    app.innerHTML = `${hqHead('events', 'Races, camps & big events')}
+    <p class="muted" style="max-width:660px">The big stuff — the McMarathon, the Taco Bell 50k, Corre Libre Run Camp. Members can say they're going or interested, and see who else is.</p>
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr));align-items:start;margin-top:18px">
+    <section><h3 style="margin-bottom:12px">${editing ? 'Edit event' : 'Add an event'}</h3><form id="ef" class="stack">
+      <div class="card"><div class="fgrid" style="grid-template-columns:80px 1fr 1fr"><div><label>Emoji</label><input name="emoji" value="${esc(e.emoji)}" maxlength="4" style="text-align:center;font-size:22px"></div>
+        <div><label>Title</label><input name="title" required value="${esc(e.title)}" placeholder="Taco Bell 50k"></div>
+        <div><label>Type</label><select name="category">${Object.entries(EVENT_CATS).map(([k, [em, l]]) => `<option value="${k}" ${e.category === k ? 'selected' : ''}>${em} ${l}</option>`).join('')}</select></div></div>
+        <div class="fgrid" style="margin-top:14px"><div><label>Starts</label><input type="date" name="starts_on" required value="${e.starts_on || ''}"></div><div><label>Ends (multi-day)</label><input type="date" name="ends_on" value="${e.ends_on || ''}"></div>
+        <div><label>Time note</label><input name="time_note" value="${esc(e.time_note)}" placeholder="Gun time 6:00 AM"></div></div>
+        <div class="fgrid" style="margin-top:14px"><div><label>Location</label><input name="location" value="${esc(e.location)}" placeholder="Zion, UT"></div><div><label>Distances / options</label><input name="distances" value="${esc(e.distances)}" placeholder="50k / 25k / 10k"></div><div><label>Cost</label><input name="cost" value="${esc(e.cost)}" placeholder="$95"></div></div></div>
+      <div class="card"><div class="fgrid"><div><label>Registration link</label><input type="url" name="registration_url" value="${esc(e.registration_url)}"></div><div><label>Register by</label><input type="date" name="registration_deadline" value="${e.registration_deadline || ''}"></div>
+        <div><label>Website</label><input type="url" name="website_url" value="${esc(e.website_url)}"></div><div><label>Map link</label><input type="url" name="map_url" value="${esc(e.map_url)}"></div></div>
+        <div class="field" style="margin-top:14px"><label>Details</label><textarea name="description" style="min-height:140px" placeholder="What it is, who it's for, carpool plans, packing list…">${esc(e.description)}</textarea></div></div>
+      <div class="card"><h3 style="margin-bottom:6px">Routes &amp; links</h3><p class="muted small">Strava route links can be embedded on the event page.</p><div id="links">${(e.links || []).map(linkRow).join('')}</div><button type="button" class="btn ghost sm" id="addlink">+ Add link</button></div>
+      <div class="row between"><label class="check" style="margin:0"><input type="checkbox" name="published" ${e.published !== false ? 'checked' : ''}> Published (visible to everyone)</label>
+        <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add event'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel editing</button>' : ''}</div></div></form></section>
+    <section><h3 style="margin-bottom:12px">All events</h3>${ev.data.length ? ev.data.map((x) => { const n = cnt[x.id] || { going: 0, interested: 0 }, up = (x.ends_on || x.starts_on) >= t; return `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.emoji)} ${esc(x.title)}</b><span class="pill ${up ? 'active' : ''}">${x.published ? (up ? 'Upcoming' : 'Past') : 'Draft'}</span></div>
+      <div class="small muted" style="margin:4px 0">${esc(fmtEventDates(x.starts_on, x.ends_on))}${x.location ? ' · ' + esc(x.location) : ''}</div><div class="small muted">${n.going} going · ${n.interested} interested</div>
+      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><a class="btn ghost sm" href="#/event/${x.id}">View ↗</a><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No events yet.</div>'}</section></div>`;
+    const linksEl = app.querySelector('#links');
+    app.querySelector('#addlink').onclick = () => linksEl.insertAdjacentHTML('beforeend', linkRow());
+    linksEl.addEventListener('click', (ev2) => { if (ev2.target.closest('.l-del')) ev2.target.closest('.linkrow').remove(); });
+    app.querySelector('#cancel')?.addEventListener('click', () => { editing = null; draw(); });
+    app.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { editing = ev.data.find((x) => x.id === b.dataset.edit); draw(); window.scrollTo(0, 0); }));
+    app.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Delete this event and its RSVPs?')) return;
+      const { error: er } = await sb.from('events').delete().eq('id', b.dataset.del); if (er) return toast(er.message, 'err'); toast('Deleted'); adminEvents(app, alive);
+    }));
+    app.querySelector('#ef').addEventListener('submit', async (e2) => {
+      e2.preventDefault(); const f = formObj(e2.target);
+      if (f.ends_on && f.ends_on < f.starts_on) return toast('End date must be on or after the start date', 'err');
+      const urls = ['registration_url', 'website_url', 'map_url'];
+      if (urls.some((k) => f[k] && !isHttp(f[k]))) return toast('Links must start with http(s)://', 'err');
+      const links = [...linksEl.querySelectorAll('.linkrow')].map((r) => ({ label: r.querySelector('.l-label').value.trim(), url: r.querySelector('.l-url').value.trim(), embed: r.querySelector('.l-embed').checked })).filter((l) => l.url);
+      if (links.some((l) => !isHttp(l.url))) return toast('Links must start with http(s)://', 'err');
+      const row = { title: f.title.trim(), category: f.category, emoji: f.emoji.trim() || (EVENT_CATS[f.category] || EVENT_CATS.other)[0], starts_on: f.starts_on, ends_on: f.ends_on || null,
+        time_note: f.time_note.trim(), location: f.location.trim(), distances: f.distances.trim(), cost: f.cost.trim(), registration_url: f.registration_url.trim(), registration_deadline: f.registration_deadline || null,
+        website_url: f.website_url.trim(), map_url: f.map_url.trim(), description: f.description, links, published: !!f.published };
+      const { error: er } = editing ? await sb.from('events').update(row).eq('id', editing.id) : await sb.from('events').insert(row);
+      if (er) return toast(er.message, 'err'); toast(editing ? 'Saved ✓' : 'Event added 🏁'); adminEvents(app, alive);
+    });
+  };
+  draw();
+}
+
+
 
 /* ===================== league news ===================== */
 export async function adminNews(app, alive) {

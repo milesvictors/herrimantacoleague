@@ -38,7 +38,7 @@ export const fmtDate = (s, opts = { month: 'short', day: 'numeric' }) =>
   s ? new Date(s + 'T12:00:00').toLocaleDateString(undefined, opts) : '';
 export const fmtRange = (a, b) =>
   `${fmtDate(a)} – ${fmtDate(b, { month: 'short', day: 'numeric', year: 'numeric' })}`;
-export const fmtN = (n) => String(Number(n ?? 0)).replace(/\.0+$/, '');
+export const fmtN = (n) => Number(n ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
 export const initials = (n) => (n || '?').split(/\s+/).map((w) => w[0]).slice(0, 2).join('').toUpperCase();
 
 // upcoming | active | ended | draft
@@ -97,8 +97,8 @@ export function toLocalInput(iso) {
 }
 export function eventIcs(e) {
   const z = (d) => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
-  const t = (s) => String(s || '').replace(/[\;,]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
-  const end = new Date(new Date(e.starts_at).getTime() + 2 * 3600e3);
+  const t = (s) => String(s || '').replace(/[\\;,]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
+  const end = new Date(new Date(e.starts_at).getTime() + (e.duration_min || 120) * 60000);
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Herriman Taco League//EN', 'BEGIN:VEVENT', `UID:${e.id}@tacoleague`,
     `DTSTAMP:${z(new Date())}`, `DTSTART:${z(e.starts_at)}`, `DTEND:${z(end)}`, `SUMMARY:${t(e.title)}`,
     `LOCATION:${t(e.location)}`, `DESCRIPTION:${t(e.description)}`, 'END:VEVENT', 'END:VCALENDAR'];
@@ -106,23 +106,96 @@ export function eventIcs(e) {
 }
 export const nameColor = (n) => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 70% 62%)`; };
 
-export function computeStats(logs) {
-  const byDay = {}; let total = 0;
-  for (const l of logs) { total += Number(l.loops); byDay[l.logged_on] = (byDay[l.logged_on] || 0) + Number(l.loops); }
-  const days = Object.keys(byDay).sort(); let streak = 0, run = 0, prev = null;
-  for (const d of days) {
-    const ms = new Date(d + 'T12:00:00').getTime();
-    run = prev !== null && Math.round((ms - prev) / 86400000) === 1 ? run + 1 : 1; prev = ms; streak = Math.max(streak, run);
+export const METRICS = {
+  loops: { key: 'loops', label: 'Loops', unit: 'loops', one: 'loop', step: 0.5, min: 0.5, max: 200, icon: '🔁', short: 'Loops' },
+  vert: { key: 'vert', label: 'Vertical feet', unit: 'ft', one: 'ft', step: 1, min: 1, max: 35000, icon: '⛰️', short: 'Vert ft' },
+  distance: { key: 'distance', label: 'Distance (miles)', unit: 'mi', one: 'mi', step: 0.1, min: 0.1, max: 200, icon: '📏', short: 'Miles' },
+};
+export const metricOf = (c) => METRICS[c?.metric] || METRICS.loops;
+export const fmtAmt = (n, m) => `${fmtN(n)} ${Number(n) === 1 ? m.one : m.unit}`;
+
+// per-metric stats: { loops:{total,bestDay,streak}, vert:{...}, distance:{...} }
+export function computeStats(logs, metricByChallenge = {}) {
+  const out = {};
+  for (const k of Object.keys(METRICS)) {
+    const byDay = {}; let total = 0;
+    for (const l of logs) {
+      if ((metricByChallenge[l.challenge_id] || 'loops') !== k) continue;
+      total += Number(l.loops); byDay[l.logged_on] = (byDay[l.logged_on] || 0) + Number(l.loops);
+    }
+    const days = Object.keys(byDay).sort(); let streak = 0, run = 0, prev = null;
+    for (const d of days) {
+      const ms = new Date(d + 'T12:00:00').getTime();
+      run = prev !== null && Math.round((ms - prev) / 86400000) === 1 ? run + 1 : 1; prev = ms; streak = Math.max(streak, run);
+    }
+    out[k] = { total, bestDay: Math.max(0, ...Object.values(byDay)), streak, days: days.length };
   }
-  return { total, bestDay: Math.max(0, ...Object.values(byDay)), streak, days: days.length };
+  return out;
 }
 export const BADGES = [
-  { icon: '🌮', name: 'First Loop', desc: 'Log your first loop', ok: (s) => s.total >= 1 },
-  { icon: '🔟', name: 'Ten Down', desc: '10 loops total', ok: (s) => s.total >= 10 },
-  { icon: '⛰️', name: 'Half Century', desc: '50 loops total', ok: (s) => s.total >= 50 },
-  { icon: '💯', name: 'Centurion', desc: '100 loops total', ok: (s) => s.total >= 100 },
-  { icon: '🔥', name: 'On a Roll', desc: 'Log 3 days in a row', ok: (s) => s.streak >= 3 },
-  { icon: '🗓️', name: 'Week Warrior', desc: 'Log 7 days in a row', ok: (s) => s.streak >= 7 },
-  { icon: '🦵', name: 'Big Day', desc: '10+ loops in one day', ok: (s) => s.bestDay >= 10 },
-  { icon: '🦄', name: 'Absolute Unit', desc: '25+ loops in one day', ok: (s) => s.bestDay >= 25 },
+  { m: 'loops', icon: '🌮', name: 'First Loop', desc: 'Log your first loop', ok: (s) => s.total >= 1 },
+  { m: 'loops', icon: '🔟', name: 'Ten Down', desc: '10 loops total', ok: (s) => s.total >= 10 },
+  { m: 'loops', icon: '⛰️', name: 'Half Century', desc: '50 loops total', ok: (s) => s.total >= 50 },
+  { m: 'loops', icon: '💯', name: 'Centurion', desc: '100 loops total', ok: (s) => s.total >= 100 },
+  { m: 'loops', icon: '🔥', name: 'On a Roll', desc: 'Log 3 days in a row', ok: (s) => s.streak >= 3 },
+  { m: 'loops', icon: '🗓️', name: 'Week Warrior', desc: 'Log 7 days in a row', ok: (s) => s.streak >= 7 },
+  { m: 'loops', icon: '🦵', name: 'Big Day', desc: '10+ loops in one day', ok: (s) => s.bestDay >= 10 },
+  { m: 'loops', icon: '🦄', name: 'Absolute Unit', desc: '25+ loops in one day', ok: (s) => s.bestDay >= 25 },
+  { m: 'vert', icon: '🐐', name: 'Hill Hunter', desc: '5,000 vertical ft total', ok: (s) => s.total >= 5000 },
+  { m: 'vert', icon: '🏔️', name: 'Mountain Goat', desc: '10,000 vertical ft total', ok: (s) => s.total >= 10000 },
+  { m: 'vert', icon: '🗻', name: 'Everester', desc: '29,032 vertical ft total', ok: (s) => s.total >= 29032 },
+  { m: 'distance', icon: '🏃', name: 'Marathoner', desc: '26.2 miles total', ok: (s) => s.total >= 26.2 },
+  { m: 'distance', icon: '🥾', name: 'Fifty Miler', desc: '50 miles total', ok: (s) => s.total >= 50 },
+  { m: 'distance', icon: '🛣️', name: 'Century Miler', desc: '100 miles total', ok: (s) => s.total >= 100 },
 ];
+
+/* ---------- recurring meetups ---------- */
+const ymd = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const WD = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const ord = (n) => ['', '1st', '2nd', '3rd', '4th', 'last'][n] || `${n}th`;
+export function occurrences(m, from, to, max = 30) {
+  const out = [], start = new Date(m.starts_at), cancelled = new Set(m.cancelled_dates || []);
+  const until = m.recurrence_until ? new Date(m.recurrence_until + 'T23:59:59') : null;
+  const push = (d) => { const k = ymd(d); if (d >= from && d <= to && !cancelled.has(k)) out.push({ start: new Date(d), date: k, m }); };
+  if (!m.recurrence || m.recurrence === 'none') { push(start); return out; }
+  if (m.recurrence === 'weekly' || m.recurrence === 'biweekly') {
+    const step = m.recurrence === 'weekly' ? 7 : 14; let d = new Date(start);
+    for (let i = 0; i < 800 && d <= to && (!until || d <= until) && out.length < max; i++) { push(d); d = new Date(d); d.setDate(d.getDate() + step); }
+    return out;
+  }
+  const n = Math.min(5, Math.ceil(start.getDate() / 7)), wd = start.getDay();
+  for (let k = 0; k < 60 && out.length < max; k++) {
+    const first = new Date(start.getFullYear(), start.getMonth() + k, 1, start.getHours(), start.getMinutes());
+    let day = 1 + ((wd - first.getDay() + 7) % 7) + (n - 1) * 7;
+    if (day > new Date(first.getFullYear(), first.getMonth() + 1, 0).getDate()) day -= 7;
+    const d = new Date(first.getFullYear(), first.getMonth(), day, start.getHours(), start.getMinutes());
+    if (d < start) continue; if (d > to || (until && d > until)) break;
+    push(d);
+  }
+  return out;
+}
+export function recurrenceLabel(m) {
+  if (!m.recurrence || m.recurrence === 'none') return '';
+  const d = new Date(m.starts_at), wd = WD[d.getDay()];
+  const base = m.recurrence === 'weekly' ? `Every ${wd}` : m.recurrence === 'biweekly' ? `Every other ${wd}` : `${ord(Math.min(5, Math.ceil(d.getDate() / 7)))} ${wd} of the month`;
+  return base + (m.recurrence_until ? ` · through ${fmtDate(m.recurrence_until, { month: 'short', day: 'numeric' })}` : '');
+}
+
+/* ---------- big events ---------- */
+export function fmtEventDates(a, b) {
+  const o = { month: 'short', day: 'numeric', year: 'numeric' };
+  if (!b || b === a) return new Date(a + 'T12:00:00').toLocaleDateString(undefined, { weekday: 'short', ...o });
+  const A = new Date(a + 'T12:00:00'), B = new Date(b + 'T12:00:00');
+  return A.getMonth() === B.getMonth() && A.getFullYear() === B.getFullYear()
+    ? `${A.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${B.getDate()}, ${B.getFullYear()}`
+    : `${A.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} – ${B.toLocaleDateString(undefined, o)}`;
+}
+export function eventAllDayIcs(e) {
+  const d = (s, add = 0) => { const x = new Date(s + 'T12:00:00'); x.setDate(x.getDate() + add); return `${x.getFullYear()}${pad(x.getMonth() + 1)}${pad(x.getDate())}`; };
+  const t = (v) => String(v || '').replace(/[\\;,]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Herriman Taco League//EN', 'BEGIN:VEVENT', `UID:${e.id}@tacoleague`,
+    `DTSTART;VALUE=DATE:${d(e.starts_on)}`, `DTEND;VALUE=DATE:${d(e.ends_on || e.starts_on, 1)}`, `SUMMARY:${t(e.title)}`,
+    `LOCATION:${t(e.location)}`, `DESCRIPTION:${t(e.description)}`, 'END:VEVENT', 'END:VCALENDAR'];
+  return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(lines.join('\r\n'));
+}
+export const EVENT_CATS = { race: ['🏁', 'Race'], camp: ['⛺', 'Camp'], trip: ['🚐', 'Trip'], social: ['🎉', 'Social'], other: ['⭐', 'Event'] };
