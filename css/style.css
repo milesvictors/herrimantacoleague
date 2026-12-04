@@ -131,3 +131,19 @@ footer{margin:80px 0 40px;text-align:center;color:var(--muted);font-size:13px}
 .goal{height:10px;border-radius:99px;background:#0e1510;border:1px solid var(--line);overflow:hidden;margin-top:6px}
 .goal>div{height:100%;background:linear-gradient(90deg,var(--taco),var(--lime));border-radius:99px;transition:width .4s}
 .evcard{display:flex;flex-direction:column} .btn.ghost.on{border-color:var(--gold);color:var(--gold)}
+
+/* ---- mobile header: keep brand on one line, nav never overflows ---- */
+.brand{white-space:nowrap;flex:0 0 auto}
+.nav .wrap{gap:10px}
+.navlinks{min-width:0;overflow-x:auto;scrollbar-width:none}
+.navlinks::-webkit-scrollbar{display:none}
+.navlinks a{white-space:nowrap;flex:0 0 auto}
+@media(max-width:700px){
+  .brand{font-size:19px}
+  .navlinks{gap:2px}
+  .navlinks a{padding:8px 9px;font-size:14px}
+}
+@media(max-width:560px){
+  .brand>span:last-child{display:none}   /* logo only; the page headings carry the name */
+  .brand .logo{font-size:30px}
+}

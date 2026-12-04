@@ -1,7 +1,7 @@
 import { sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
   isHttp, formObj, fmtDT, toLocalInput, timeAgo, metricOf, METRICS, fmtAmt, EVENT_CATS, fmtEventDates, occurrences, recurrenceLabel } from './lib.js';
 
-const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['meetups', 'Meetups'], ['events', 'Events'], ['news', 'News'], ['invite', 'Invite'], ['club', 'Club info']]
+const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['meetups', 'Meetups'], ['events', 'Events'], ['news', 'News'], ['invite', 'Invite'], ['emails', 'Emails'], ['club', 'Club info']]
   .map(([k, l]) => `<a href="#/admin${k ? '/' + k : ''}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 const hqHead = (on, title) => `<div class="cover" style="padding-bottom:0"><div class="eyebrow">Admin</div><h1 style="font-size:clamp(34px,5vw,54px)">${title}</h1></div>${hqTabs(on)}`;
 
@@ -455,6 +455,42 @@ export async function adminInvite(app, alive) {
   app.querySelectorAll('[data-re]').forEach((b) => b.addEventListener('click', async () => {
     b.disabled = true; try { await send([b.dataset.re], ''); toast('Invite resent'); adminInvite(app, alive); } catch (err) { toast(err.message, 'err'); b.disabled = false; }
   }));
+}
+
+/* ===================== recap & reminder emails ===================== */
+export async function adminEmails(app, alive) {
+  const [log, prof] = await Promise.all([
+    sb.from('email_log').select('*').eq('kind', 'recap').order('ran_at', { ascending: false }).limit(8),
+    sb.from('profiles').select('recap_opt_in,reminder_opt_in'),
+  ]);
+  if (!alive()) return; if (log.error) throw log.error;
+  const n = (prof.data || []).length, recap = (prof.data || []).filter((x) => x.recap_opt_in).length, rem = (prof.data || []).filter((x) => x.reminder_opt_in).length;
+  app.innerHTML = `${hqHead('emails', 'Recap & reminders')}
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start;margin-top:22px">
+  <section class="stack">
+    <div class="card"><h3 style="margin-bottom:6px">Weekly recap</h3>
+      <p class="muted small">Goes out automatically <b>every Monday morning</b>: each member's own week and rank, standings for live challenges, this week's meetups, upcoming events and recent news. ${recap} of ${n} members have it on.</p>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" id="rtest">Send me a test</button><button class="btn" id="rnow">Send to everyone now</button></div></div>
+    <div class="card"><h3 style="margin-bottom:6px">RSVP reminders</h3>
+      <p class="muted small">Checked <b>every hour</b>. Members who RSVP'd get one email about a day before a meetup, and "Going" members get one the morning before a big event. ${rem} of ${n} members have reminders on.</p>
+      <div class="row" style="margin-top:12px"><button class="btn ghost" id="rrun">Run reminders now</button></div></div></section>
+  <section><h3 style="margin-bottom:12px">Recent recaps</h3>${log.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Date</th><th class="num">Sent</th></tr></thead><tbody>${log.data.map((l) => `<tr><td>${esc(l.key)}</td><td class="num">${l.sent_count}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No recap has gone out yet.</div>'}
+    <p class="muted small" style="margin-top:10px">Members can switch these off on their profile page.</p></section></div>`;
+  const call = async (body, btn, ok) => {
+    btn.disabled = true;
+    try {
+      const { data, error } = await sb.functions.invoke('club-mailer', { body });
+      if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
+      toast(data.skipped ? data.skipped : ok(data));
+    } catch (e) { toast(e.message, 'err'); }
+    btn.disabled = false;
+  };
+  app.querySelector('#rtest').onclick = (e) => call({ kind: 'recap', test: true }, e.target, () => 'Test recap sent to your inbox ✉️');
+  app.querySelector('#rnow').onclick = async (e) => {
+    if (!confirm(`Send the weekly recap to ${recap} members right now?`)) return;
+    await call({ kind: 'recap', force: true }, e.target, (d) => `Recap sent to ${d.sent} members ✉️`); adminEmails(app, alive);
+  };
+  app.querySelector('#rrun').onclick = (e) => call({ kind: 'reminders' }, e.target, (d) => d.sent ? `Sent ${d.sent} reminder${d.sent === 1 ? '' : 's'} ⏰` : 'No reminders due right now');
 }
 
 /* ===================== club info ===================== */

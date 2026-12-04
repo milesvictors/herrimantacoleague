@@ -1,6 +1,6 @@
 import { sb, configured, ctx, esc, richText, inline, today, fmtDate, fmtRange, fmtN, initials, phase, PHASE_LABEL,
   toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, computeStats, BADGES, METRICS, metricOf, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
-import { adminOverview, adminChallenge, adminMeetups, adminEvents, adminNews, adminInvite, adminClub } from './admin.js';
+import { adminOverview, adminChallenge, adminMeetups, adminEvents, adminNews, adminInvite, adminEmails, adminClub } from './admin.js';
 
 const app = document.getElementById('app');
 const navEl = document.getElementById('nav');
@@ -64,7 +64,7 @@ async function route() {
       loading();
       const alive = () => my === tok;
       if (b === 'challenge' && c) return await adminChallenge(app, c, parts[3] || 'details', alive);
-      const hq = { meetups: adminMeetups, events: adminEvents, news: adminNews, invite: adminInvite, club: adminClub }[b];
+      const hq = { meetups: adminMeetups, events: adminEvents, news: adminNews, invite: adminInvite, emails: adminEmails, club: adminClub }[b];
       return hq ? await hq(app, alive) : await adminOverview(app, alive);
     }
     loading(); await homeView(my);
@@ -516,10 +516,12 @@ function profileView() {
   app.innerHTML = `<div class="authbox card"><h2>Your profile</h2><p class="muted small" style="margin:6px 0 18px">${esc(ctx.user.email)}</p>
    <form id="pf"><div class="field"><label>Display name</label><input name="display_name" required maxlength="40" value="${esc(p.display_name)}"></div>
    <div class="field"><label class="check"><input type="checkbox" name="opt" ${p.email_opt_in !== false ? 'checked' : ''}> Email me challenge announcements</label></div>
+   <div class="field"><label class="check"><input type="checkbox" name="recap" ${p.recap_opt_in !== false ? 'checked' : ''}> Weekly recap email (Monday mornings)</label></div>
+   <div class="field"><label class="check"><input type="checkbox" name="remind" ${p.reminder_opt_in !== false ? 'checked' : ''}> Reminders for meetups &amp; events I RSVP to</label></div>
    <button class="btn" style="width:100%">Save</button></form></div>`;
   document.getElementById('pf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = formObj(e.target);
-    const { error } = await sb.from('profiles').update({ display_name: f.display_name.trim(), email_opt_in: !!f.opt }).eq('id', ctx.user.id);
+    const { error } = await sb.from('profiles').update({ display_name: f.display_name.trim(), email_opt_in: !!f.opt, recap_opt_in: !!f.recap, reminder_opt_in: !!f.remind }).eq('id', ctx.user.id);
     if (error) return toast(error.message, 'err');
     await setSession((await sb.auth.getSession()).data.session); toast('Saved');
   });
