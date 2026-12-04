@@ -162,7 +162,7 @@ async function homeView(my) {
     authed ? sb.rpc('get_event_rsvps') : none,
     authed ? sb.rpc('recent_activity', { p_limit: 8 }) : none,
     authed ? sb.rpc('alltime_leaderboard', { p_limit: 5 }) : none,
-    authed ? sb.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(5) : none,
+    authed ? sb.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(4) : none,
     sb.from('winners').select('*, challenges(title,emoji)').order('created_at', { ascending: false }).limit(9),
   ]);
   if (my !== tok) return; if (chs.error) throw chs.error;
@@ -213,7 +213,7 @@ async function homeView(my) {
   const meet = sec('Meetups & group runs', events.length ? `<div class="stack">${events.map((e) => eventHtml(e, rsOf(e))).join('')}</div>` : '<div class="empty">No group runs scheduled yet — stay tuned! 👀</div>');
 
   const chatBox = authed ? `<div class="card"><div class="row between" style="margin-bottom:10px"><h3>Taco Talk 💬</h3><a class="btn ghost sm" href="#/chat">Open chat</a></div>
-    ${(chat.data || []).length ? (chat.data || []).slice().reverse().map((m) => `<div class="mini"><b style="color:${nameColor(m.author_name)}">${esc(m.author_name)}</b> ${inline(m.body)} <span class="muted small">${timeAgo(m.created_at)}</span></div>`).join('') : '<p class="muted">Nobody has said anything yet. Be the first!</p>'}</div>`
+    ${(chat.data || []).length ? (chat.data || []).slice().reverse().map((m) => `<div class="mini"><b style="color:${nameColor(m.author_name)}">${esc(m.author_name)}</b> ${inline(m.body.length > 100 ? m.body.slice(0, 100).trimEnd() + '…' : m.body)} <span class="muted small">${timeAgo(m.created_at)}</span></div>`).join('') : '<p class="muted">Nobody has said anything yet. Be the first!</p>'}</div>`
     : `<div class="card center"><div class="emoji">💬</div><h3 style="margin:10px 0 6px">Taco Talk</h3><p class="muted">The crew group chat — meetup plans, trail beta, loop trash talk.</p><a class="btn" href="#/join">Join to chat</a></div>`;
   const newsBox = (news.data || []).length ? (news.data || []).map((a) => `<div class="ann"><h3>${esc(a.subject)}</h3><div class="small muted" style="margin:2px 0 8px">${timeAgo(a.created_at)}</div><div class="rich">${richText(a.body)}</div></div>`).join('') : '<div class="empty">No news yet. Stay tuned!</div>';
 
