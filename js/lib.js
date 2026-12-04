@@ -81,3 +81,48 @@ export function mountStrava(root) {
 
 export const isHttp = (u) => /^https?:\/\//i.test(u || '');
 export const formObj = (form) => Object.fromEntries(new FormData(form).entries());
+
+/* ---------- run-club helpers ---------- */
+export const inline = (t) => linkifyEsc(t).replace(/\n/g, '<br>');
+export const fmtDT = (iso) => new Date(iso).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+export const timeAgo = (iso) => {
+  const s = Math.max(1, Math.floor((Date.now() - new Date(iso)) / 1000));
+  if (s < 60) return 'just now'; if (s < 3600) return `${Math.floor(s / 60)}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`; if (s < 604800) return `${Math.floor(s / 86400)}d ago`;
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+};
+export function toLocalInput(iso) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+export function eventIcs(e) {
+  const z = (d) => new Date(d).toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const t = (s) => String(s || '').replace(/[\;,]/g, (m) => '\\' + m).replace(/\n/g, '\\n');
+  const end = new Date(new Date(e.starts_at).getTime() + 2 * 3600e3);
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Herriman Taco League//EN', 'BEGIN:VEVENT', `UID:${e.id}@tacoleague`,
+    `DTSTAMP:${z(new Date())}`, `DTSTART:${z(e.starts_at)}`, `DTEND:${z(end)}`, `SUMMARY:${t(e.title)}`,
+    `LOCATION:${t(e.location)}`, `DESCRIPTION:${t(e.description)}`, 'END:VEVENT', 'END:VCALENDAR'];
+  return 'data:text/calendar;charset=utf-8,' + encodeURIComponent(lines.join('\r\n'));
+}
+export const nameColor = (n) => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) % 360; return `hsl(${h} 70% 62%)`; };
+
+export function computeStats(logs) {
+  const byDay = {}; let total = 0;
+  for (const l of logs) { total += Number(l.loops); byDay[l.logged_on] = (byDay[l.logged_on] || 0) + Number(l.loops); }
+  const days = Object.keys(byDay).sort(); let streak = 0, run = 0, prev = null;
+  for (const d of days) {
+    const ms = new Date(d + 'T12:00:00').getTime();
+    run = prev !== null && Math.round((ms - prev) / 86400000) === 1 ? run + 1 : 1; prev = ms; streak = Math.max(streak, run);
+  }
+  return { total, bestDay: Math.max(0, ...Object.values(byDay)), streak, days: days.length };
+}
+export const BADGES = [
+  { icon: '🌮', name: 'First Loop', desc: 'Log your first loop', ok: (s) => s.total >= 1 },
+  { icon: '🔟', name: 'Ten Down', desc: '10 loops total', ok: (s) => s.total >= 10 },
+  { icon: '⛰️', name: 'Half Century', desc: '50 loops total', ok: (s) => s.total >= 50 },
+  { icon: '💯', name: 'Centurion', desc: '100 loops total', ok: (s) => s.total >= 100 },
+  { icon: '🔥', name: 'On a Roll', desc: 'Log 3 days in a row', ok: (s) => s.streak >= 3 },
+  { icon: '🗓️', name: 'Week Warrior', desc: 'Log 7 days in a row', ok: (s) => s.streak >= 7 },
+  { icon: '🦵', name: 'Big Day', desc: '10+ loops in one day', ok: (s) => s.bestDay >= 10 },
+  { icon: '🦄', name: 'Absolute Unit', desc: '25+ loops in one day', ok: (s) => s.bestDay >= 25 },
+];

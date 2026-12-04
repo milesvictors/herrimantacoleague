@@ -22,6 +22,18 @@ winners and announcement emails.
 5. **Deploy** the folder to any static host (Vercel/Netlify/Cloudflare Pages) and point your subdomain at it.
 6. Sign up on the site with `milesvictors@gmail.com`, confirm the email — you'll see an **Admin** link.
 
+## Run-club features
+
+- **Homepage** – public landing page (stats, how it works, featured challenge, meetups, news, *Why we run*, Still I Run note, About).
+- **Taco Talk** – realtime member group chat (`#/chat`); admins can delete any message.
+- **Meetups** – admin adds group runs; members RSVP and add them to their calendar.
+- **Trail Log, League legends, Hall of Fame, badges** – automatic from logged loops and winners.
+- **Invites** – Admin → Invite: share the join link (`/#/join`) or email invites (tracks who joined).
+- **News** – league-wide posts on the homepage, optionally emailed to all members.
+- **Club info** – Admin → Club info edits the *Why we run* story, Still I Run note, About and links.
+
+Migrations `001`–`005` in `supabase/migrations/`; functions `send-announcement` and `send-invites` in `supabase/functions/`.
+
 ## Using it
 
 - **Admin → New challenge**: dates, status (Draft → Published → Completed), loop distance/elevation, rules, meetups and links.

@@ -31,17 +31,26 @@ Deno.serve(async (req) => {
       .select("*, challenges(title, emoji)").eq("id", announcement_id).single();
     if (e1 || !ann) return json({ error: "Announcement not found" }, 404);
 
-    const { data: rows, error: e2 } = await db.from("challenge_participants")
-      .select("profiles(email, display_name, email_opt_in)").eq("challenge_id", ann.challenge_id);
-    if (e2) return json({ error: e2.message }, 500);
-    const recipients = (rows ?? []).map((r: any) => r.profiles).filter((p: any) => p?.email && p.email_opt_in);
+    // challenge_id null = league-wide news -> every opted-in member
+    let recipients: any[] = [];
+    if (ann.challenge_id) {
+      const { data: rows, error: e2 } = await db.from("challenge_participants")
+        .select("profiles(email, display_name, email_opt_in)").eq("challenge_id", ann.challenge_id);
+      if (e2) return json({ error: e2.message }, 500);
+      recipients = (rows ?? []).map((r: any) => r.profiles).filter((p: any) => p?.email && p.email_opt_in);
+    } else {
+      const { data: rows, error: e2 } = await db.from("profiles").select("email, display_name").eq("email_opt_in", true);
+      if (e2) return json({ error: e2.message }, 500);
+      recipients = (rows ?? []).filter((p: any) => p?.email);
+    }
     if (!recipients.length) return json({ sent: 0 });
 
     const key = Deno.env.get("RESEND_API_KEY");
     const from = Deno.env.get("FROM_EMAIL");
     if (!key || !from) return json({ error: "RESEND_API_KEY / FROM_EMAIL not configured" }, 500);
     const site = Deno.env.get("SITE_URL") ?? "";
-    const title = `${ann.challenges?.emoji ?? "🌮"} ${ann.challenges?.title ?? "Herriman Taco League"}`;
+    const title = ann.challenge_id ? `${ann.challenges?.emoji ?? "🌮"} ${ann.challenges?.title ?? "Herriman Taco League"}` : "🌮 Herriman Taco League";
+    const link = ann.challenge_id ? `${site}/#/challenge/${ann.challenge_id}` : site;
 
     const html = (name: string) => `
 <div style="background:#0f1411;padding:24px;font-family:-apple-system,Segoe UI,Roboto,sans-serif">
@@ -50,8 +59,8 @@ Deno.serve(async (req) => {
   <h1 style="margin:8px 0 16px;font-size:24px;color:#fff">${esc(ann.subject)}</h1>
   <p style="margin:0 0 12px;color:#93a08f">Hey ${esc(name)},</p>
   <div style="line-height:1.6;font-size:15px">${linkify(ann.body)}</div>
-  ${site ? `<p style="margin-top:24px"><a href="${esc(site)}/#/challenge/${ann.challenge_id}" style="background:#ff8a1f;color:#111;text-decoration:none;font-weight:700;padding:11px 18px;border-radius:9px;display:inline-block">Open the challenge</a></p>` : ""}
-  <p style="margin-top:28px;font-size:12px;color:#93a08f">You're getting this because you joined this challenge. Turn announcement emails off anytime from your profile.</p>
+  ${site ? `<p style="margin-top:24px"><a href="${esc(link)}" style="background:#ff8a1f;color:#111;text-decoration:none;font-weight:700;padding:11px 18px;border-radius:9px;display:inline-block">${ann.challenge_id ? "Open the challenge" : "Open the club"}</a></p>` : ""}
+  <p style="margin-top:28px;font-size:12px;color:#93a08f">You're getting this because you're a member of the Herriman Taco League. Turn announcement emails off anytime from your profile.</p>
  </div></div>`;
 
     let sent = 0;

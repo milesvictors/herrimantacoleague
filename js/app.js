@@ -1,6 +1,6 @@
-import { sb, configured, ctx, esc, richText, today, fmtDate, fmtRange, fmtN, initials, phase, PHASE_LABEL,
-  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj } from './lib.js';
-import { adminOverview, adminChallenge } from './admin.js';
+import { sb, configured, ctx, esc, richText, inline, today, fmtDate, fmtRange, fmtN, initials, phase, PHASE_LABEL,
+  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, computeStats, BADGES } from './lib.js';
+import { adminOverview, adminChallenge, adminEvents, adminNews, adminInvite, adminClub } from './admin.js';
 
 const app = document.getElementById('app');
 const navEl = document.getElementById('nav');
@@ -26,32 +26,43 @@ function renderNav() {
   const h = location.hash || '#/';
   const on = (p) => (h.startsWith(p) ? 'on' : '');
   navEl.innerHTML = ctx.user
-    ? `<a href="#/" class="${h === '#/' ? 'on' : ''}">Challenges</a>
+    ? `<a href="#/" class="${h === '#/' ? 'on' : ''}">Home</a>
+       <a href="#/chat" class="${on('#/chat')}">Chat</a>
        ${ctx.isAdmin ? `<a href="#/admin" class="${on('#/admin')}">Admin</a>` : ''}
        <a href="#/profile" class="${on('#/profile')}" title="Profile"><span class="row" style="gap:8px"><span class="avatar">${esc(initials(ctx.profile?.display_name))}</span></span></a>
        <a href="#/" id="signout">Sign out</a>`
-    : `<a href="#/login" class="btn sm">Sign in</a>`;
+    : `<a href="#/login">Sign in</a><a href="#/join" class="btn sm">Join the club</a>`;
   document.getElementById('signout')?.addEventListener('click', async (e) => {
     e.preventDefault(); await sb.auth.signOut(); await setSession(null); location.hash = '#/'; route();
   });
 }
 
 /* ---------------- router ---------------- */
+let keepScroll = false, chatChannel = null;
+const refresh = () => { keepScroll = true; route(); };
 async function route() {
   const my = ++tok; renderNav();
+  if (chatChannel) { sb.removeChannel(chatChannel); chatChannel = null; }
+  app.onclick = null;
   const parts = (location.hash.replace(/^#\/?/, '').split('?')[0]).split('/').filter(Boolean);
   const [a, b, c] = parts;
-  window.scrollTo(0, 0);
+  if (!keepScroll) window.scrollTo(0, 0);
+  keepScroll = false;
   try {
     if (a === 'login') { const up = sessionStorage.getItem('signup'); sessionStorage.removeItem('signup'); return authView(up ? 'up' : 'in'); }
+    if (a === 'join') { if (ctx.user) { location.hash = '#/'; return; } return authView('up'); }
     if (a === 'reset') return resetView();
+    if (a === 'chat') { if (!ctx.user) return needLogin(); loading(); return await chatView(my); }
     if (a === 'profile') { if (!ctx.user) return needLogin(); loading(); return profileView(); }
     if (a === 'challenge' && b) { loading(); return await challengeView(b, my); }
     if (a === 'admin') {
       if (!ctx.user) return needLogin();
       if (!ctx.isAdmin) { app.innerHTML = '<div class="empty">This area is for league admins.</div>'; return; }
       loading();
-      return b === 'challenge' && c ? await adminChallenge(app, c, parts[3] || 'details', () => my === tok) : await adminOverview(app, () => my === tok);
+      const alive = () => my === tok;
+      if (b === 'challenge' && c) return await adminChallenge(app, c, parts[3] || 'details', alive);
+      const hq = { events: adminEvents, news: adminNews, invite: adminInvite, club: adminClub }[b];
+      return hq ? await hq(app, alive) : await adminOverview(app, alive);
     }
     loading(); await homeView(my);
   } catch (e) { fail(e); }
@@ -123,36 +134,154 @@ function challengeCard(c, counts, mine) {
     <p class="small muted" style="margin:14px 0 0">${fmtRange(c.start_date, c.end_date)}</p></a>`;
 }
 
+function eventHtml(e, rs) {
+  const d = new Date(e.starts_at), n = rs.names.length;
+  return `<div class="event"><div class="cal"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString(undefined, { month: 'short' }))}</span></div>
+    <div class="ev-body"><h3>${esc(e.title)}</h3>
+    <div class="muted small">${esc(fmtDT(e.starts_at))}${e.location ? ' · 📍 ' + esc(e.location) : ''}</div>
+    ${e.description ? `<div class="rich small" style="margin-top:6px">${richText(e.description)}</div>` : ''}
+    <div class="row" style="margin-top:10px">
+      ${ctx.user ? `<button class="btn sm ${rs.going ? 'lime' : ''}" data-rsvp="${e.id}" data-going="${rs.going ? 1 : 0}">${rs.going ? "✓ You're in" : "I'm in"}</button>` : '<a class="btn sm" href="#/join">Join to RSVP</a>'}
+      ${isHttp(e.map_url) ? `<a class="btn ghost sm" href="${esc(e.map_url)}" target="_blank" rel="noopener noreferrer">Map / route ↗</a>` : ''}
+      <a class="btn ghost sm" href="${eventIcs(e)}" download="taco-run.ics">+ Calendar</a>
+      ${n ? `<span class="small muted">${n} going: ${esc(rs.names.slice(0, 6).join(', '))}${n > 6 ? '…' : ''}</span>` : ''}</div></div></div>`;
+}
+
 async function homeView(my) {
-  const [{ data: chs, error }, { data: cnt }, parts, logs] = await Promise.all([
+  const authed = !!ctx.user, none = { data: [] };
+  const since = new Date(Date.now() - 3 * 3600e3).toISOString();
+  const [chs, cnt, parts, logs, evs, news, st, set, rsv, act, legends, chat, hof] = await Promise.all([
     sb.from('challenges').select('*').neq('status', 'draft').order('start_date', { ascending: false }),
     sb.rpc('challenge_counts'),
-    ctx.user ? sb.from('challenge_participants').select('challenge_id').eq('user_id', ctx.user.id) : { data: [] },
-    ctx.user ? sb.from('loop_logs').select('challenge_id,loops').eq('user_id', ctx.user.id) : { data: [] },
+    authed ? sb.from('challenge_participants').select('challenge_id').eq('user_id', ctx.user.id) : none,
+    authed ? sb.from('loop_logs').select('challenge_id,loops,logged_on').eq('user_id', ctx.user.id) : none,
+    sb.from('events').select('*').gte('starts_at', since).order('starts_at').limit(5),
+    sb.from('announcements').select('*').is('challenge_id', null).order('created_at', { ascending: false }).limit(4),
+    sb.rpc('league_stats'),
+    sb.from('league_settings').select('*').eq('id', 1).maybeSingle(),
+    authed ? sb.rpc('get_event_rsvps') : none,
+    authed ? sb.rpc('recent_activity', { p_limit: 8 }) : none,
+    authed ? sb.rpc('alltime_leaderboard', { p_limit: 5 }) : none,
+    authed ? sb.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(5) : none,
+    sb.from('winners').select('*, challenges(title,emoji)').order('created_at', { ascending: false }).limit(9),
   ]);
-  if (my !== tok) return; if (error) throw error;
-  const counts = Object.fromEntries((cnt || []).map((r) => [r.challenge_id, r]));
+  if (my !== tok) return; if (chs.error) throw chs.error;
+
+  const list = chs.data || [], counts = Object.fromEntries((cnt.data || []).map((r) => [r.challenge_id, r]));
   const joined = new Set((parts.data || []).map((p) => p.challenge_id));
-  const myTotals = {}; (logs.data || []).forEach((l) => { myTotals[l.challenge_id] = (myTotals[l.challenge_id] || 0) + Number(l.loops); });
-  const list = chs || [];
+  const myLogs = logs.data || [], myTotals = {};
+  myLogs.forEach((l) => { myTotals[l.challenge_id] = (myTotals[l.challenge_id] || 0) + Number(l.loops); });
   const mineLive = list.filter((c) => joined.has(c.id) && ['active', 'upcoming'].includes(phase(c)));
   const open = list.filter((c) => !joined.has(c.id) && ['active', 'upcoming'].includes(phase(c)));
   const past = list.filter((c) => phase(c) === 'ended');
-  const sec = (title, arr, withMine) => arr.length ? `<section class="section"><div class="row"><h2>${title}</h2></div><div class="grid g2">${arr.map((c) => challengeCard(c, counts, withMine ? (myTotals[c.id] || 0) : null)).join('')}</div></section>` : '';
+  const S = { tagline: '', about: '', links: [], why_we_run: '', partner_note: '', ...(set.data || {}) };
+  const stats = (st.data && st.data[0]) || { members: 0, total_loops: 0, challenges: 0 };
+  const events = evs.data || [];
+  const rsvMap = {}; (rsv.data || []).forEach((r) => { (rsvMap[r.event_id] ||= []).push(r); });
+  const rsOf = (e) => ({ names: (rsvMap[e.id] || []).map((r) => r.display_name), going: (rsvMap[e.id] || []).some((r) => r.user_id === ctx.user?.id) });
+  const sec = (title, inner, extra = '') => `<section class="section"><div class="row between"><h2>${title}</h2>${extra}</div>${inner}</section>`;
+  const sub = S.partner_note ? `<div class="partner">🤝 ${esc(S.partner_note)}</div>` : '';
 
-  const hero = ctx.user
-    ? `<div class="hero" style="padding-bottom:0"><div class="eyebrow">Herriman Taco League</div><h1 style="margin-top:8px">Hey ${esc((ctx.profile?.display_name || 'runner').split(' ')[0])}, <span>let's run.</span></h1></div>`
-    : `<div class="hero"><div class="hero-card"><div class="eyebrow">Trail running · Herriman, UT</div>
-        <h1 style="margin-top:10px">Run the loops.<br><span>Earn the tacos.</span></h1>
-        <p class="lead">Monthly loop challenges for our trail running crew. Join a challenge, log your loops, and chase the leaderboard.</p>
-        <div class="row"><a class="btn" href="#/login" id="join">Join the league</a><a class="btn ghost" href="#/login">Sign in</a></div></div></div>`;
-  app.innerHTML = hero
-    + (ctx.user ? sec('Your active challenges', mineLive, true) : '')
-    + sec(ctx.user ? 'Open to join' : 'Current & upcoming challenges', open, false)
-    + sec('Past challenges', past, ctx.user)
-    + (!list.length ? '<div class="empty" style="margin-top:34px">No challenges yet — the next one is coming in January. 🌮</div>' : '')
-    + (ctx.user && !mineLive.length && !open.length && list.length ? '<div class="empty" style="margin-top:34px">Nothing live right now. Watch your email for the next one!</div>' : '');
-  document.getElementById('join')?.addEventListener('click', () => sessionStorage.setItem('signup', '1'));
+  /* hero */
+  let hero;
+  if (!authed) {
+    hero = `<div class="hero"><div class="hero-card"><div class="eyebrow">Trail running · Herriman, UT</div>
+      <h1 style="margin-top:10px">Run the loops.<br><span>Earn the tacos.</span></h1>
+      <p class="lead">A trail running crew with a taco problem. Loop challenges, group runs, a group chat and good people — all paces welcome.</p>
+      <div class="row"><a class="btn" href="#/join">Join the club</a><a class="btn ghost" href="#/login">Sign in</a></div>
+      <div class="partner-badge">🤝 Unofficially partnered with <b>Still I Run</b></div></div></div>`;
+  } else {
+    const m = mineLive[0], o = open[0], tot = computeStats(myLogs).total;
+    const cta = m ? `<div class="spot"><div><div class="eyebrow">You're in</div><h3>${esc(m.emoji)} ${esc(m.title)}</h3><p class="muted small" style="margin:4px 0 0">${fmtN(myTotals[m.id] || 0)} loops so far · ends ${fmtDate(m.end_date)}</p></div><a class="btn" href="#/challenge/${m.id}">${phase(m) === 'active' ? 'Log loops →' : 'View →'}</a></div>`
+      : o ? `<div class="spot"><div><div class="eyebrow">${phase(o) === 'active' ? 'Live now' : 'Coming up'} · join in</div><h3>${esc(o.emoji)} ${esc(o.title)}</h3><p class="muted small" style="margin:4px 0 0">${esc(o.tagline) || fmtRange(o.start_date, o.end_date)}</p></div><a class="btn" href="#/challenge/${o.id}">Join the challenge →</a></div>`
+      : `<div class="spot"><div><div class="eyebrow">Stay tuned</div><h3>Next challenge is brewing 🌮</h3><p class="muted small" style="margin:4px 0 0">You're registered — we'll email you when it drops. Hang out in Taco Talk until then.</p></div><a class="btn" href="#/chat">Open chat →</a></div>`;
+    hero = `<div class="hero" style="padding-bottom:10px"><div class="eyebrow">Herriman Taco League</div>
+      <h1 style="margin:8px 0 22px">Hey ${esc((ctx.profile?.display_name || 'runner').split(' ')[0])}, <span>let's run.</span></h1>${cta}
+      ${tot ? '' : '<p class="muted small" style="margin-top:12px">Log your first loop to unlock your first badge 🌮</p>'}</div>`;
+  }
+  const strip = `<div class="bigstats"><div><b>${fmtN(stats.members)}</b><span>Members</span></div><div><b>${fmtN(stats.total_loops)}</b><span>Loops logged</span></div><div><b>${fmtN(stats.challenges)}</b><span>Challenges</span></div><div><b>${events.length}</b><span>Upcoming runs</span></div></div>`;
+
+  const steps = !authed ? sec('How it works', `<div class="grid g3">
+    <div class="card"><div class="emoji">👟</div><h3 style="margin:12px 0 6px">1. Join up</h3><p class="muted">Make a free account in 30 seconds and jump into a challenge.</p></div>
+    <div class="card"><div class="emoji">🔁</div><h3 style="margin:12px 0 6px">2. Run the loops</h3><p class="muted">Run the course, log your loops, and watch the leaderboard move.</p></div>
+    <div class="card"><div class="emoji">🌮</div><h3 style="margin:12px 0 6px">3. Earn the tacos</h3><p class="muted">Badges, bragging rights and group runs that end with good food.</p></div></div>`) : '';
+
+  const feat = !authed ? sec('Current & upcoming challenges', [...mineLive, ...open].length ? `<div class="grid g2">${open.concat(mineLive).map((c) => challengeCard(c, counts, null)).join('')}</div>` : '<div class="empty">The next challenge is coming soon — join the club to get the email. 🌮</div>')
+    : (mineLive.length ? sec('Your challenges', `<div class="grid g2">${mineLive.map((c) => challengeCard(c, counts, myTotals[c.id] || 0)).join('')}</div>`) : '')
+      + (open.length ? sec('Open to join', `<div class="grid g2">${open.map((c) => challengeCard(c, counts, null)).join('')}</div>`) : '');
+
+  const meet = sec('Meetups & group runs', events.length ? `<div class="stack">${events.map((e) => eventHtml(e, rsOf(e))).join('')}</div>` : '<div class="empty">No group runs scheduled yet — stay tuned! 👀</div>');
+
+  const chatBox = authed ? `<div class="card"><div class="row between" style="margin-bottom:10px"><h3>Taco Talk 💬</h3><a class="btn ghost sm" href="#/chat">Open chat</a></div>
+    ${(chat.data || []).length ? (chat.data || []).slice().reverse().map((m) => `<div class="mini"><b style="color:${nameColor(m.author_name)}">${esc(m.author_name)}</b> ${inline(m.body)} <span class="muted small">${timeAgo(m.created_at)}</span></div>`).join('') : '<p class="muted">Nobody has said anything yet. Be the first!</p>'}</div>`
+    : `<div class="card center"><div class="emoji">💬</div><h3 style="margin:10px 0 6px">Taco Talk</h3><p class="muted">The crew group chat — meetup plans, trail beta, loop trash talk.</p><a class="btn" href="#/join">Join to chat</a></div>`;
+  const newsBox = (news.data || []).length ? (news.data || []).map((a) => `<div class="ann"><h3>${esc(a.subject)}</h3><div class="small muted" style="margin:2px 0 8px">${timeAgo(a.created_at)}</div><div class="rich">${richText(a.body)}</div></div>`).join('') : '<div class="empty">No news yet. Stay tuned!</div>';
+
+  const feed = authed ? `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start">
+    <section class="section"><h2 style="margin-bottom:14px">Trail Log</h2><div class="card">${(act.data || []).length ? (act.data || []).map((a) => `<div class="mini">🏃 <b>${esc(a.display_name)}</b> logged <b>${fmtN(a.loops)}</b> loop${Number(a.loops) === 1 ? '' : 's'}${a.note ? ` — <span class="muted">“${esc(a.note)}”</span>` : ''} <span class="muted small">· ${timeAgo(a.created_at)}</span></div>`).join('') : '<p class="muted">Loops will show up here as the crew logs them.</p>'}</div></section>
+    <section class="section"><h2 style="margin-bottom:14px">League legends</h2><div class="lb">${(legends.data || []).length ? (legends.data || []).map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="rank r${i + 1}">${['🥇', '🥈', '🥉'][i] || i + 1}</div><div class="n">${esc(r.display_name)}</div><div class="tot">${fmtN(r.total_loops)}<small>loops</small></div></div>`).join('') : '<div class="empty">All-time leaders appear once loops are logged.</div>'}</div></section></div>` : '';
+
+  const ms = computeStats(myLogs);
+  const badges = authed ? sec('Your badges', `<div class="card"><div class="stats" style="margin-bottom:16px"><div class="stat"><b style="color:var(--taco)">${fmtN(ms.total)}</b><span>Loops all-time</span></div><div class="stat"><b>${ms.streak}</b><span>Best streak (days)</span></div><div class="stat"><b>${fmtN(ms.bestDay)}</b><span>Best day</span></div></div>
+    <div class="badges">${BADGES.map((b) => `<div class="badge ${b.ok(ms) ? 'on' : ''}" title="${esc(b.desc)}"><span>${b.icon}</span><b>${esc(b.name)}</b><small>${esc(b.desc)}</small></div>`).join('')}</div></div>`) : '';
+
+  const wins = (hof.data || []).length ? sec('🏆 Hall of Fame', `<div class="grid g2">${(hof.data || []).map((w) => `<div class="winner"><div class="medal">${w.place ? ['🥇', '🥈', '🥉'][w.place - 1] || '🏅' : '🏅'}</div><div><b>${esc(w.display_name)}</b><div class="small muted">${esc(w.challenges?.emoji || '')} ${esc(w.challenges?.title || '')} · ${esc(w.category)}</div></div></div>`).join('')}</div>`) : '';
+
+  const why = S.why_we_run ? `<section class="section"><div class="why"><div class="eyebrow">Why we run</div><h2 style="margin:8px 0 14px">Running is bigger than the miles</h2><div class="rich">${richText(S.why_we_run)}</div>${sub}</div></section>` : (sub ? `<section class="section">${sub}</section>` : '');
+  const links = Array.isArray(S.links) ? S.links.filter((l) => isHttp(l.url)) : [];
+  const about = (S.about || links.length) ? sec('About the club', `<div class="card rich">${S.about ? richText(S.about) : ''}${links.length ? `<div class="row" style="margin-top:8px">${links.map((l) => `<a class="linkchip" href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${stravaInfo(l.url) || /strava/i.test(l.url) ? '🏃' : '🔗'} ${esc(l.label || l.url)}</a>`).join('')}</div>` : ''}</div>`) : '';
+  const cta = !authed ? `<section class="section"><div class="hero-card center" style="padding:44px 24px"><h2 style="font-size:44px">Ready to run with us?</h2><p class="lead muted" style="margin:12px auto 22px;max-width:480px">Join the club, get the announcements, and show up. We'll save you a taco.</p><a class="btn" href="#/join">Join the club</a></div></section>` : '';
+
+  app.innerHTML = hero + strip + steps + feat + `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">${meet.replace('class="section"', 'class="section" style="margin-top:42px"')}<section class="section"><div class="row between"><h2>Taco Talk</h2></div>${chatBox}</section></div>`
+    + sec('News & announcements', newsBox) + feed + badges + wins + why + about
+    + (authed && past.length ? sec('Past challenges', `<div class="grid g2">${past.map((c) => challengeCard(c, counts, myTotals[c.id] || 0)).join('')}</div>`) : '') + cta;
+
+  app.onclick = async (e) => {
+    const b = e.target.closest('[data-rsvp]'); if (!b) return;
+    b.disabled = true; const id = b.dataset.rsvp, going = b.dataset.going === '1';
+    const { error } = going ? await sb.from('rsvps').delete().eq('event_id', id).eq('user_id', ctx.user.id)
+      : await sb.from('rsvps').insert({ event_id: id, user_id: ctx.user.id });
+    if (error) { toast(error.message, 'err'); b.disabled = false; return; }
+    toast(going ? 'RSVP removed' : "You're in! See you there 🌮"); refresh();
+  };
+}
+
+/* ---------------- group chat ---------------- */
+async function chatView(my) {
+  const { data, error } = await sb.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(100);
+  if (my !== tok) return; if (error) throw error;
+  let msgs = (data || []).reverse();
+  app.innerHTML = `<div class="row between" style="margin:26px 0 14px"><div><div class="eyebrow">Group chat</div><h2>Taco Talk 🌮</h2></div><a href="#/" class="muted small" style="text-decoration:none">← Home</a></div>
+    <div class="card chat"><div id="msgs" class="msgs"></div>
+    <form id="cf" class="chatform"><input name="body" maxlength="500" placeholder="Say something to the crew…" autocomplete="off" required><button class="btn">Send</button></form></div>
+    <p class="small muted" style="margin-top:10px">Be kind, be funny. Everyone here is a member; admins can remove messages.</p>`;
+  const box = document.getElementById('msgs');
+  const draw = (stick = true) => {
+    box.innerHTML = msgs.length ? msgs.map((m) => `<div class="msg"><div class="av" style="background:${nameColor(m.author_name)}">${esc(initials(m.author_name))}</div>
+      <div class="mb"><div class="mh"><b style="color:${nameColor(m.author_name)}">${esc(m.author_name)}</b><span class="muted small">${timeAgo(m.created_at)}</span>
+      ${m.user_id === ctx.user.id || ctx.isAdmin ? `<button class="x" data-del="${m.id}" title="Delete">✕</button>` : ''}</div><div class="mt">${inline(m.body)}</div></div></div>`).join('')
+      : '<div class="empty">No messages yet — say hi! 👋</div>';
+    if (stick) box.scrollTop = box.scrollHeight;
+  };
+  const add = (m) => { if (msgs.some((x) => x.id === m.id)) return; const low = box.scrollHeight - box.scrollTop - box.clientHeight < 90; msgs.push(m); draw(low); };
+  draw();
+  chatChannel = sb.channel('taco-talk')
+    .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (p) => add(p.new))
+    .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'chat_messages' }, (p) => { msgs = msgs.filter((m) => m.id !== p.old.id); draw(false); })
+    .subscribe();
+  document.getElementById('cf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = e.target, text = f.body.value.trim(); if (!text) return;
+    f.body.value = '';
+    const { data: row, error: err } = await sb.from('chat_messages').insert({ user_id: ctx.user.id, body: text }).select().single();
+    if (err) { toast(err.message, 'err'); f.body.value = text; return; }
+    add(row);
+  });
+  box.addEventListener('click', async (e) => {
+    const b = e.target.closest('[data-del]'); if (!b) return;
+    const { error: er } = await sb.from('chat_messages').delete().eq('id', b.dataset.del);
+    if (er) return toast(er.message, 'err');
+    msgs = msgs.filter((m) => m.id !== b.dataset.del); draw(false);
+  });
 }
 
 /* ---------------- challenge page ---------------- */

@@ -1,5 +1,9 @@
 import { sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
-  isHttp, formObj } from './lib.js';
+  isHttp, formObj, fmtDT, toLocalInput, timeAgo } from './lib.js';
+
+const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['events', 'Meetups'], ['news', 'News'], ['invite', 'Invite'], ['club', 'Club info']]
+  .map(([k, l]) => `<a href="#/admin${k ? '/' + k : ''}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
+const hqHead = (on, title) => `<div class="cover" style="padding-bottom:0"><div class="eyebrow">Admin</div><h1 style="font-size:clamp(34px,5vw,54px)">${title}</h1></div>${hqTabs(on)}`;
 
 const STATUS_HELP = { draft: 'Hidden from members', published: 'Visible; members can join & log (within the dates)', completed: 'Closed — read-only' };
 
@@ -19,7 +23,7 @@ export async function adminOverview(app, alive) {
   const totalLoops = logs.data.reduce((s, l) => s + Number(l.loops), 0);
 
   app.innerHTML = `
-  <div class="cover" style="padding-bottom:0"><div class="eyebrow">Admin</div><h1 style="font-size:clamp(34px,5vw,54px)">League HQ</h1></div>
+  ${hqHead('', 'League HQ')}
   <div class="stats" style="margin:22px 0 0">
     <div class="card stat"><b>${members.data.length}</b><span>Members</span></div>
     <div class="card stat"><b>${chs.data.length}</b><span>Challenges</span></div>
@@ -229,4 +233,149 @@ async function announceTab(body, c, alive) {
     e.preventDefault(); if (!confirm('Delete this announcement? (Emails already sent can\'t be recalled.)')) return;
     const { error } = await sb.from('announcements').delete().eq('id', l.dataset.del); if (error) return toast(error.message, 'err'); location.reload();
   }));
+}
+
+
+/* ===================== meetups ===================== */
+export async function adminEvents(app, alive) {
+  const { data, error } = await sb.from('events').select('*').order('starts_at', { ascending: false });
+  if (!alive()) return; if (error) throw error;
+  const rs = await sb.from('rsvps').select('event_id');
+  const counts = {}; (rs.data || []).forEach((r) => { counts[r.event_id] = (counts[r.event_id] || 0) + 1; });
+  const now = Date.now(); let editing = null;
+  const draw = () => {
+    const e = editing || { title: '', description: '', starts_at: '', location: '', map_url: '' };
+    app.innerHTML = `${hqHead('events', 'Meetups & group runs')}
+    <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">
+    <section><h3 style="margin-bottom:12px">${editing ? 'Edit meetup' : 'Add a meetup'}</h3><form id="ef" class="card">
+      <div class="field"><label>Title</label><input name="title" required value="${esc(e.title)}" placeholder="Saturday Taco Loop"></div>
+      <div class="fgrid"><div><label>Date &amp; time</label><input type="datetime-local" name="starts_at" required value="${e.starts_at ? toLocalInput(e.starts_at) : ''}"></div>
+      <div><label>Location</label><input name="location" value="${esc(e.location)}" placeholder="Trailhead / parking lot"></div></div>
+      <div class="field" style="margin-top:14px"><label>Map or Strava route link (optional)</label><input name="map_url" type="url" value="${esc(e.map_url)}" placeholder="https://www.strava.com/routes/…"></div>
+      <div class="field"><label>Details</label><textarea name="description" placeholder="Pace, distance, what to bring, where we eat after…">${esc(e.description)}</textarea></div>
+      <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add meetup'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel</button>' : ''}</div></form></section>
+    <section><h3 style="margin-bottom:12px">All meetups</h3>${data.length ? data.map((x) => `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.title)}</b><span class="pill ${new Date(x.starts_at) > now ? 'active' : ''}">${new Date(x.starts_at) > now ? 'Upcoming' : 'Past'}</span></div>
+      <div class="small muted" style="margin:4px 0">${esc(fmtDT(x.starts_at))}${x.location ? ' · ' + esc(x.location) : ''} · ${counts[x.id] || 0} going</div>
+      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`).join('') : '<div class="empty">No meetups yet.</div>'}</section></div>`;
+    app.querySelector('#cancel')?.addEventListener('click', () => { editing = null; draw(); });
+    app.querySelectorAll('[data-edit]').forEach((b) => b.addEventListener('click', () => { editing = data.find((x) => x.id === b.dataset.edit); draw(); window.scrollTo(0, 0); }));
+    app.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('Delete this meetup and its RSVPs?')) return;
+      const { error: er } = await sb.from('events').delete().eq('id', b.dataset.del); if (er) return toast(er.message, 'err'); toast('Deleted'); adminEvents(app, alive);
+    }));
+    app.querySelector('#ef').addEventListener('submit', async (ev) => {
+      ev.preventDefault(); const f = formObj(ev.target);
+      if (f.map_url && !isHttp(f.map_url)) return toast('Link must start with http(s)://', 'err');
+      const row = { title: f.title.trim(), starts_at: new Date(f.starts_at).toISOString(), location: f.location.trim(), map_url: f.map_url.trim(), description: f.description };
+      const { error: er } = editing ? await sb.from('events').update(row).eq('id', editing.id) : await sb.from('events').insert(row);
+      if (er) return toast(er.message, 'err'); toast(editing ? 'Saved ✓' : 'Meetup added 🌮'); adminEvents(app, alive);
+    });
+  };
+  draw();
+}
+
+/* ===================== league news ===================== */
+export async function adminNews(app, alive) {
+  const [a, m] = await Promise.all([
+    sb.from('announcements').select('*').is('challenge_id', null).order('created_at', { ascending: false }),
+    sb.from('profiles').select('email_opt_in'),
+  ]);
+  if (!alive()) return; if (a.error) throw a.error;
+  const total = (m.data || []).length, mailable = (m.data || []).filter((x) => x.email_opt_in).length;
+  app.innerHTML = `${hqHead('news', 'League news')}
+  <p class="muted" style="max-width:640px">League-wide news shows on the public homepage and can be emailed to every member. Challenge-specific announcements live inside each challenge.</p>
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start;margin-top:18px">
+  <section><h3 style="margin-bottom:12px">New post</h3><form id="nf" class="card">
+    <div class="field"><label>Subject</label><input name="subject" required maxlength="120" placeholder="Saturday group run + tacos!"></div>
+    <div class="field"><label>Message</label><textarea name="body" required style="min-height:180px"></textarea></div>
+    <div class="field"><label class="check"><input type="checkbox" name="email" checked> Also email all members (${mailable} of ${total} will receive it)</label></div>
+    <button class="btn" id="send">Post</button></form></section>
+  <section><h3 style="margin-bottom:12px">Posted</h3>${a.data.length ? a.data.map((x) => `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.subject)}</b><span class="small muted">${timeAgo(x.created_at)}</span></div>
+    <div class="rich small" style="margin-top:8px">${richText(x.body)}</div><div class="small muted" style="margin-top:8px">${x.emailed_at ? `✉️ Emailed to ${x.sent_count}` : x.send_email ? '⚠️ Not emailed' : 'Site only'}
+    ${!x.emailed_at && x.send_email ? ` · <a href="#" data-retry="${x.id}">Retry email</a>` : ''} · <a href="#" data-del="${x.id}">Delete</a></div></div>`).join('') : '<div class="empty">Nothing posted yet.</div>'}</section></div>`;
+  const email = async (id) => {
+    const { data, error } = await sb.functions.invoke('send-announcement', { body: { announcement_id: id } });
+    if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
+    return data.sent;
+  };
+  app.querySelector('#nf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = formObj(e.target); const btn = app.querySelector('#send'); btn.disabled = true;
+    const { data, error } = await sb.from('announcements').insert({ challenge_id: null, subject: f.subject.trim(), body: f.body.trim(), send_email: !!f.email }).select().single();
+    if (error) { btn.disabled = false; return toast(error.message, 'err'); }
+    if (f.email) { try { const n = await email(data.id); toast(`Posted & emailed to ${n} ✉️`); } catch (err) { toast(`Posted, but email failed: ${err.message}`, 'err'); await new Promise((r) => setTimeout(r, 1200)); } } else toast('Posted');
+    adminNews(app, alive);
+  });
+  app.querySelectorAll('[data-retry]').forEach((l) => l.addEventListener('click', async (e) => { e.preventDefault(); try { toast(`Emailed ${await email(l.dataset.retry)}`); adminNews(app, alive); } catch (err) { toast(err.message, 'err'); } }));
+  app.querySelectorAll('[data-del]').forEach((l) => l.addEventListener('click', async (e) => {
+    e.preventDefault(); if (!confirm("Delete this post? (Emails already sent can't be recalled.)")) return;
+    const { error } = await sb.from('announcements').delete().eq('id', l.dataset.del); if (error) return toast(error.message, 'err'); adminNews(app, alive);
+  }));
+}
+
+/* ===================== invites ===================== */
+export async function adminInvite(app, alive) {
+  const [inv, prof] = await Promise.all([
+    sb.from('invites').select('*').order('invited_at', { ascending: false }),
+    sb.from('profiles').select('email'),
+  ]);
+  if (!alive()) return; if (inv.error) throw inv.error;
+  const members = new Set((prof.data || []).map((p) => p.email.toLowerCase()));
+  const link = `${location.origin}/#/join`;
+  app.innerHTML = `${hqHead('invite', 'Invite members')}
+  <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">
+  <section class="stack"><div class="card"><h3 style="margin-bottom:6px">Share the join link</h3><p class="muted small">Drop this in your group text, Instagram bio or Strava club. Anyone with it can sign up.</p>
+    <div class="row" style="flex-wrap:nowrap"><input id="jl" readonly value="${esc(link)}"><button class="btn" id="copy">Copy</button></div></div>
+  <form id="if" class="card"><h3 style="margin-bottom:6px">Email invites</h3><p class="muted small">One email per line (or comma-separated). Each person gets a friendly invite with a sign-up button.</p>
+    <div class="field"><label>Email addresses</label><textarea name="emails" required style="min-height:130px" placeholder="sam@example.com&#10;jordan@example.com"></textarea></div>
+    <div class="field"><label>Personal note (optional)</label><textarea name="message" placeholder="Come run with us! First group run is Saturday…"></textarea></div>
+    <button class="btn" id="sendinv">Send invites</button></form></section>
+  <section><h3 style="margin-bottom:12px">Sent invites (${inv.data.length})</h3>${inv.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Email</th><th>Sent</th><th>Status</th><th></th></tr></thead><tbody>
+    ${inv.data.map((i) => `<tr><td>${esc(i.email)}</td><td class="muted small">${timeAgo(i.invited_at)}</td><td>${members.has(i.email.toLowerCase()) ? '<span class="pill active">Joined</span>' : '<span class="pill">Pending</span>'}</td>
+    <td class="num">${members.has(i.email.toLowerCase()) ? '' : `<button class="btn ghost sm" data-re="${esc(i.email)}">Resend</button>`}</td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No invites sent yet.</div>'}</section></div>`;
+  const send = async (emails, message) => {
+    const { data, error } = await sb.functions.invoke('send-invites', { body: { emails, message } });
+    if (error) { let msg = error.message; try { msg = (await error.context.json()).error || msg; } catch {} throw new Error(msg); }
+    return data;
+  };
+  app.querySelector('#copy').onclick = async () => { await navigator.clipboard?.writeText(link); toast('Link copied'); };
+  app.querySelector('#if').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = formObj(e.target); const btn = app.querySelector('#sendinv'); btn.disabled = true;
+    const emails = f.emails.split(/[\s,;]+/).filter(Boolean);
+    try {
+      const r = await send(emails, f.message.trim());
+      toast(`Sent ${r.sent} invite${r.sent === 1 ? '' : 's'} ✉️${r.already_members?.length ? ` · ${r.already_members.length} already members` : ''}${r.invalid ? ` · ${r.invalid} invalid` : ''}`);
+      adminInvite(app, alive);
+    } catch (err) { toast(err.message, 'err'); btn.disabled = false; }
+  });
+  app.querySelectorAll('[data-re]').forEach((b) => b.addEventListener('click', async () => {
+    b.disabled = true; try { await send([b.dataset.re], ''); toast('Invite resent'); adminInvite(app, alive); } catch (err) { toast(err.message, 'err'); b.disabled = false; }
+  }));
+}
+
+/* ===================== club info ===================== */
+export async function adminClub(app, alive) {
+  const { data, error } = await sb.from('league_settings').select('*').eq('id', 1).maybeSingle();
+  if (!alive()) return; if (error) throw error;
+  const S = { tagline: '', about: '', links: [], why_we_run: '', partner_note: '', ...(data || {}) };
+  const row = (l = {}) => `<div class="linkrow" style="grid-template-columns:1fr 2fr auto"><input class="l-label" placeholder="Label (e.g. Strava club)" value="${esc(l.label)}"><input class="l-url" type="url" placeholder="https://…" value="${esc(l.url)}"><button type="button" class="btn danger sm l-del">✕</button></div>`;
+  app.innerHTML = `${hqHead('club', 'Club info')}
+  <p class="muted" style="max-width:660px">This is the story shown on your public homepage. Make it yours — these are starter drafts.</p>
+  <form id="cf" class="stack" style="margin-top:16px">
+   <div class="card"><div class="field"><label>Why we run (mental, emotional &amp; physical health)</label><textarea name="why_we_run" style="min-height:220px">${esc(S.why_we_run)}</textarea>
+     <div class="small muted" style="margin-top:6px">Your story, in your voice. Blank lines make paragraphs.</div></div>
+     <div class="field"><label>Still I Run partnership note</label><textarea name="partner_note" style="min-height:80px">${esc(S.partner_note)}</textarea></div></div>
+   <div class="card"><div class="field"><label>About the club</label><textarea name="about" style="min-height:150px">${esc(S.about)}</textarea></div>
+     <h3 style="margin:6px 0">Find us online</h3><p class="muted small">Strava club, Instagram, Still I Run chapter page, etc.</p>
+     <div id="links">${(S.links || []).map(row).join('')}</div><button type="button" class="btn ghost sm" id="addl">+ Add link</button></div>
+   <div class="row" style="justify-content:flex-end"><button class="btn">Save club info</button></div></form>`;
+  const box = app.querySelector('#links');
+  app.querySelector('#addl').onclick = () => box.insertAdjacentHTML('beforeend', row());
+  box.addEventListener('click', (e) => e.target.closest('.l-del')?.closest('.linkrow').remove());
+  app.querySelector('#cf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = formObj(e.target);
+    const links = [...box.querySelectorAll('.linkrow')].map((r) => ({ label: r.querySelector('.l-label').value.trim(), url: r.querySelector('.l-url').value.trim() })).filter((l) => l.url);
+    if (links.some((l) => !isHttp(l.url))) return toast('Links must start with http(s)://', 'err');
+    const { error: er } = await sb.from('league_settings').update({ why_we_run: f.why_we_run, partner_note: f.partner_note.trim(), about: f.about, links }).eq('id', 1);
+    if (er) return toast(er.message, 'err'); toast('Saved ✓');
+  });
 }
