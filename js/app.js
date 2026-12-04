@@ -250,17 +250,18 @@ async function homeView(my) {
 async function chatView(my) {
   const { data, error } = await sb.from('chat_messages').select('*').order('created_at', { ascending: false }).limit(100);
   if (my !== tok) return; if (error) throw error;
-  let msgs = (data || []).reverse();
+  let msgs = (data || []).reverse(), more = (data || []).length >= 100;
   app.innerHTML = `<div class="row between" style="margin:26px 0 14px"><div><div class="eyebrow">Group chat</div><h2>Taco Talk 🌮</h2></div><a href="#/" class="muted small" style="text-decoration:none">← Home</a></div>
     <div class="card chat"><div id="msgs" class="msgs"></div>
     <form id="cf" class="chatform"><input name="body" maxlength="500" placeholder="Say something to the crew…" autocomplete="off" required><button class="btn">Send</button></form></div>
     <p class="small muted" style="margin-top:10px">Be kind, be funny. Everyone here is a member; admins can remove messages.</p>`;
   const box = document.getElementById('msgs');
   const draw = (stick = true) => {
-    box.innerHTML = msgs.length ? msgs.map((m) => `<div class="msg"><div class="av" style="background:${nameColor(m.author_name)}">${esc(initials(m.author_name))}</div>
+    const older = more ? '<button class="btn ghost sm" id="older" style="align-self:center">↑ Load earlier messages</button>' : '';
+    box.innerHTML = older + (msgs.length ? msgs.map((m) => `<div class="msg"><div class="av" style="background:${nameColor(m.author_name)}">${esc(initials(m.author_name))}</div>
       <div class="mb"><div class="mh"><b style="color:${nameColor(m.author_name)}">${esc(m.author_name)}</b><span class="muted small">${timeAgo(m.created_at)}</span>
       ${m.user_id === ctx.user.id || ctx.isAdmin ? `<button class="x" data-del="${m.id}" title="Delete">✕</button>` : ''}</div><div class="mt">${inline(m.body)}</div></div></div>`).join('')
-      : '<div class="empty">No messages yet — say hi! 👋</div>';
+      : '<div class="empty">No messages yet — say hi! 👋</div>');
     if (stick) box.scrollTop = box.scrollHeight;
   };
   const add = (m) => { if (msgs.some((x) => x.id === m.id)) return; const low = box.scrollHeight - box.scrollTop - box.clientHeight < 90; msgs.push(m); draw(low); };
@@ -277,6 +278,14 @@ async function chatView(my) {
     add(row);
   });
   box.addEventListener('click', async (e) => {
+    if (e.target.closest('#older')) {
+      const btn = e.target.closest('#older'); btn.disabled = true;
+      const { data: old, error: er } = await sb.from('chat_messages').select('*').lt('created_at', msgs[0].created_at).order('created_at', { ascending: false }).limit(50);
+      if (er) { btn.disabled = false; return toast(er.message, 'err'); }
+      const prevH = box.scrollHeight, prevTop = box.scrollTop;
+      msgs = (old || []).reverse().concat(msgs); more = (old || []).length >= 50;
+      draw(false); box.scrollTop = box.scrollHeight - prevH + prevTop; return;
+    }
     const b = e.target.closest('[data-del]'); if (!b) return;
     const { error: er } = await sb.from('chat_messages').delete().eq('id', b.dataset.del);
     if (er) return toast(er.message, 'err');
