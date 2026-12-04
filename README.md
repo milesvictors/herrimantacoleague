@@ -1,0 +1,38 @@
+# 🌮 Herriman Taco League
+
+Challenge tracker for the Herriman Taco League trail running group. Runners sign up with an email, join challenges,
+self-report loops and watch the leaderboard. The admin (milesvictors@gmail.com) manages challenges, Strava routes,
+winners and announcement emails.
+
+**Stack:** static HTML/CSS/JS (no build step) · Supabase (auth, Postgres + RLS, edge function) · Resend (email).
+
+## Setup (~10 min)
+
+1. **Supabase project** → SQL editor → run `supabase/migrations/001_init.sql`.
+2. **Auth settings** (Authentication → Providers → Email): keep *Confirm email* **on** — admin rights are only granted to a
+   *confirmed* `milesvictors@gmail.com`. Add your site URL (e.g. `https://taco.yourdomain.com`) under
+   Authentication → URL Configuration → Site URL and Redirect URLs.
+3. **`js/config.js`** → paste your project URL and publishable/anon key (both are public by design; RLS protects data).
+4. **Emails** (announcements): create a [Resend](https://resend.com) account and verify your domain, then deploy the function:
+   ```bash
+   supabase functions deploy send-announcement
+   supabase secrets set RESEND_API_KEY=re_xxx FROM_EMAIL="Herriman Taco League <hello@yourdomain.com>" SITE_URL=https://taco.yourdomain.com
+   ```
+   Without a verified domain, Resend only delivers to your own address. Announcements still post in-app either way.
+5. **Deploy** the folder to any static host (Vercel/Netlify/Cloudflare Pages) and point your subdomain at it.
+6. Sign up on the site with `milesvictors@gmail.com`, confirm the email — you'll see an **Admin** link.
+
+## Using it
+
+- **Admin → New challenge**: dates, status (Draft → Published → Completed), loop distance/elevation, rules, meetups and links.
+  Strava route/activity links are embedded on the challenge page (toggle *Embed* per link); any other link becomes a button.
+- **Leaderboard & logs**: totals, every entry (delete bad ones), add loops on someone's behalf, CSV export.
+- **Winners**: add manually or auto-fill the top 3.
+- **Announcements**: posts in-app and (optionally) emails everyone registered in that challenge who hasn't opted out.
+- Members can log loops only while a challenge is *Published* and the date is inside its window.
+
+## Local preview
+
+```bash
+python3 -m http.server 8000   # then open http://localhost:8000
+```

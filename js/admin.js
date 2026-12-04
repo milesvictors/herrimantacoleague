@@ -1,0 +1,232 @@
+import { sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
+  isHttp, formObj } from './lib.js';
+
+const STATUS_HELP = { draft: 'Hidden from members', published: 'Visible; members can join & log (within the dates)', completed: 'Closed — read-only' };
+
+/* ===================== overview ===================== */
+export async function adminOverview(app, alive) {
+  const [chs, parts, logs, members] = await Promise.all([
+    sb.from('challenges').select('*').order('start_date', { ascending: false }),
+    sb.from('challenge_participants').select('challenge_id'),
+    sb.from('loop_logs').select('challenge_id,loops'),
+    sb.from('profiles').select('*').order('created_at', { ascending: false }),
+  ]);
+  if (!alive()) return;
+  for (const r of [chs, parts, logs, members]) if (r.error) throw r.error;
+  const pc = {}, lc = {};
+  parts.data.forEach((p) => { pc[p.challenge_id] = (pc[p.challenge_id] || 0) + 1; });
+  logs.data.forEach((l) => { lc[l.challenge_id] = (lc[l.challenge_id] || 0) + Number(l.loops); });
+  const totalLoops = logs.data.reduce((s, l) => s + Number(l.loops), 0);
+
+  app.innerHTML = `
+  <div class="cover" style="padding-bottom:0"><div class="eyebrow">Admin</div><h1 style="font-size:clamp(34px,5vw,54px)">League HQ</h1></div>
+  <div class="stats" style="margin:22px 0 0">
+    <div class="card stat"><b>${members.data.length}</b><span>Members</span></div>
+    <div class="card stat"><b>${chs.data.length}</b><span>Challenges</span></div>
+    <div class="card stat"><b>${fmtN(totalLoops)}</b><span>Loops logged</span></div></div>
+
+  <section class="section"><div class="row between"><h2>Challenges</h2><a class="btn" href="#/admin/challenge/new">+ New challenge</a></div>
+    ${chs.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Challenge</th><th>Dates</th><th>Status</th><th class="num">Runners</th><th class="num">Loops</th><th></th></tr></thead><tbody>
+    ${chs.data.map((c) => `<tr><td><b>${esc(c.emoji)} ${esc(c.title)}</b></td><td class="muted small">${fmtRange(c.start_date, c.end_date)}</td>
+      <td><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span></td><td class="num">${pc[c.id] || 0}</td><td class="num">${fmtN(lc[c.id] || 0)}</td>
+      <td class="num"><a class="btn ghost sm" href="#/admin/challenge/${c.id}">Manage</a></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty">No challenges yet. Create the January one!</div>'}</section>
+
+  <section class="section"><h2 style="margin-bottom:14px">Members</h2><div class="card" style="padding:8px 14px"><table><thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Emails</th></tr></thead><tbody>
+    ${members.data.map((m) => `<tr><td><b>${esc(m.display_name)}</b></td><td class="muted small">${esc(m.email)}</td><td class="muted small">${fmtDate(m.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="small">${m.email_opt_in ? '✓' : '—'}</td></tr>`).join('')}</tbody></table></div></section>`;
+}
+
+/* ===================== single challenge ===================== */
+export async function adminChallenge(app, id, tab, alive) {
+  let c = null;
+  if (id === 'new') {
+    const d = new Date(); const next = new Date(d.getFullYear() + (d.getMonth() === 11 ? 1 : 0), (d.getMonth() + 1) % 12, 1);
+    const pad = (n) => String(n).padStart(2, '0'); const ymd = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
+    const end = new Date(next.getFullYear(), next.getMonth() + 1, 0);
+    c = { id: 'new', title: '', tagline: '', description: '', emoji: '🌮', status: 'draft', start_date: ymd(next), end_date: ymd(end), location: '', loop_distance: '', loop_elevation: '', meetup_info: '', links: [] };
+    tab = 'details';
+  } else {
+    const { data, error } = await sb.from('challenges').select('*').eq('id', id).maybeSingle();
+    if (error) throw error; c = data;
+    if (!c) { app.innerHTML = '<div class="empty">Challenge not found.</div>'; return; }
+  }
+  if (!alive()) return;
+  const tabs = [['details', 'Details'], ['leaderboard', 'Leaderboard & logs'], ['winners', 'Winners'], ['announce', 'Announcements']];
+  const head = `<a href="#/admin" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← League HQ</a>
+    <div class="row between" style="margin-top:10px"><h2 style="font-size:40px">${c.id === 'new' ? 'New challenge' : `${esc(c.emoji)} ${esc(c.title)}`}</h2>
+    ${c.id !== 'new' ? `<div class="row"><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span><a class="btn ghost sm" href="#/challenge/${c.id}">View as member ↗</a></div>` : ''}</div>
+    ${c.id !== 'new' ? `<div class="tabs">${tabs.map(([k, l]) => `<a href="#/admin/challenge/${c.id}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</div>` : '<div style="height:22px"></div>'}
+    <div id="tabbody"></div>`;
+  app.innerHTML = head;
+  const body = document.getElementById('tabbody');
+  const fn = { details: detailsTab, leaderboard: leaderboardTab, winners: winnersTab, announce: announceTab }[tab] || detailsTab;
+  await fn(body, c, alive);
+}
+
+/* ---------- details ---------- */
+function linkRow(l = {}) {
+  return `<div class="linkrow"><input class="l-label" placeholder="Label (e.g. Loop route)" value="${esc(l.label)}">
+    <input class="l-url" type="url" placeholder="https://www.strava.com/routes/…" value="${esc(l.url)}">
+    <label class="check" style="margin:0"><input type="checkbox" class="l-embed" ${l.embed !== false ? 'checked' : ''}> Embed</label>
+    <button type="button" class="btn danger sm l-del">✕</button></div>`;
+}
+async function detailsTab(body, c) {
+  body.innerHTML = `<form id="cf" class="stack">
+  <div class="card"><div class="fgrid" style="grid-template-columns:80px 1fr 1fr">
+    <div><label>Emoji</label><input name="emoji" value="${esc(c.emoji)}" maxlength="4" style="text-align:center;font-size:22px"></div>
+    <div style="grid-column:span 2"><label>Title</label><input name="title" required value="${esc(c.title)}" placeholder="January Loop-a-thon"></div></div>
+  <div class="field" style="margin-top:14px"><label>Tagline</label><input name="tagline" value="${esc(c.tagline)}" placeholder="How many loops can you stack in 31 days?"></div>
+  <div class="fgrid"><div><label>Start date</label><input type="date" name="start_date" required value="${c.start_date}"></div>
+    <div><label>End date</label><input type="date" name="end_date" required value="${c.end_date}"></div>
+    <div><label>Status</label><select name="status">${['draft', 'published', 'completed'].map((s) => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)} — ${STATUS_HELP[s]}</option>`).join('')}</select></div></div></div>
+
+  <div class="card"><h3 style="margin-bottom:14px">What's the challenge?</h3>
+    <div class="fgrid"><div><label>Start location</label><input name="location" value="${esc(c.location)}" placeholder="Trailhead / parking"></div>
+    <div><label>Loop distance</label><input name="loop_distance" value="${esc(c.loop_distance)}" placeholder="4.2 mi"></div>
+    <div><label>Loop elevation</label><input name="loop_elevation" value="${esc(c.loop_elevation)}" placeholder="850 ft"></div></div>
+    <div class="field" style="margin-top:14px"><label>Details &amp; rules</label><textarea name="description" style="min-height:180px" placeholder="## How it works&#10;- Run the loop as many times as you can&#10;- Log each loop after you finish&#10;&#10;## Rules&#10;Must follow the official route.">${esc(c.description)}</textarea>
+    <div class="small muted" style="margin-top:6px">Tip: <code>## Heading</code>, <code>- bullets</code> and pasted links are supported.</div></div>
+    <div class="field"><label>Meetups &amp; group runs</label><textarea name="meetup_info" placeholder="Saturdays 7am at the trailhead…">${esc(c.meetup_info)}</textarea></div></div>
+
+  <div class="card"><h3 style="margin-bottom:6px">Routes &amp; links</h3><p class="muted small">Strava route or activity links can be embedded right on the challenge page so runners can inspect the exact course. Everything else shows as a link button.</p>
+    <div id="links">${(c.links || []).map(linkRow).join('')}</div>
+    <button type="button" class="btn ghost sm" id="addlink">+ Add link</button></div>
+
+  <div class="row between"><div>${c.id !== 'new' ? '<button type="button" class="btn danger" id="delc">Delete challenge</button>' : ''}</div><button class="btn">${c.id === 'new' ? 'Create challenge' : 'Save changes'}</button></div></form>`;
+
+  const linksEl = body.querySelector('#links');
+  body.querySelector('#addlink').onclick = () => linksEl.insertAdjacentHTML('beforeend', linkRow());
+  linksEl.addEventListener('click', (e) => { if (e.target.closest('.l-del')) e.target.closest('.linkrow').remove(); });
+  body.querySelector('#delc')?.addEventListener('click', async () => {
+    if (!confirm(`Delete "${c.title}" and ALL its logs, winners and announcements? This cannot be undone.`)) return;
+    const { error } = await sb.from('challenges').delete().eq('id', c.id);
+    if (error) return toast(error.message, 'err'); toast('Challenge deleted'); location.hash = '#/admin';
+  });
+  body.querySelector('#cf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = formObj(e.target);
+    if (f.end_date < f.start_date) return toast('End date must be after start date', 'err');
+    const links = [...linksEl.querySelectorAll('.linkrow')].map((r) => ({
+      label: r.querySelector('.l-label').value.trim(), url: r.querySelector('.l-url').value.trim(), embed: r.querySelector('.l-embed').checked,
+    })).filter((l) => l.url);
+    if (links.some((l) => !isHttp(l.url))) return toast('Links must start with http:// or https://', 'err');
+    const row = { title: f.title.trim(), tagline: f.tagline.trim(), emoji: f.emoji.trim() || '🌮', start_date: f.start_date, end_date: f.end_date, status: f.status,
+      location: f.location.trim(), loop_distance: f.loop_distance.trim(), loop_elevation: f.loop_elevation.trim(), description: f.description, meetup_info: f.meetup_info, links };
+    const q = c.id === 'new' ? sb.from('challenges').insert(row).select().single() : sb.from('challenges').update(row).eq('id', c.id).select().single();
+    const { data, error } = await q; if (error) return toast(error.message, 'err');
+    toast('Saved ✓'); location.hash = `#/admin/challenge/${data.id}/details`; if (c.id !== 'new') location.reload();
+  });
+}
+
+/* ---------- leaderboard & logs ---------- */
+async function leaderboardTab(body, c, alive) {
+  const [lb, logs] = await Promise.all([
+    sb.rpc('get_leaderboard', { p_challenge: c.id }),
+    sb.from('loop_logs').select('*, profiles(display_name,email)').eq('challenge_id', c.id).order('logged_on', { ascending: false }).order('created_at', { ascending: false }),
+  ]);
+  if (!alive()) return; if (lb.error) throw lb.error; if (logs.error) throw logs.error;
+  const rows = lb.data || [];
+  body.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">
+   <section><h3 style="margin-bottom:12px">Leaderboard (${rows.length} runners)</h3>
+    ${rows.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>#</th><th>Runner</th><th class="num">Loops</th><th class="num">Entries</th><th>Last</th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr><td class="rank r${i + 1}" style="text-align:left">${i + 1}</td><td><b>${esc(r.display_name)}</b></td><td class="num"><b>${fmtN(r.total_loops)}</b></td><td class="num muted">${r.entries}</td><td class="muted small">${r.last_logged ? fmtDate(r.last_logged) : '—'}</td></tr>`).join('')}</tbody></table></div>
+      <button class="btn ghost sm" id="csv" style="margin-top:12px">⬇ Export CSV</button>` : '<div class="empty">Nobody has joined yet.</div>'}</section>
+   <section><h3 style="margin-bottom:12px">Add / adjust loops</h3><form id="addlog" class="card"><div class="field"><label>Runner</label><select name="user_id" required>${rows.map((r) => `<option value="${r.user_id}">${esc(r.display_name)}</option>`).join('')}</select></div>
+     <div class="fgrid"><div><label>Loops</label><input name="loops" type="number" step="0.5" min="0.5" value="1" required></div><div><label>Date</label><input name="logged_on" type="date" value="${today() > c.end_date ? c.end_date : today() < c.start_date ? c.start_date : today()}" required></div></div>
+     <div class="field" style="margin-top:14px"><label>Note</label><input name="note" placeholder="Added by admin"></div><button class="btn" ${rows.length ? '' : 'disabled'}>Add entry</button></form></section></div>
+
+   <section class="section"><h3 style="margin-bottom:12px">All entries (${logs.data.length})</h3>${logs.data.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Date</th><th>Runner</th><th class="num">Loops</th><th>Note</th><th></th></tr></thead><tbody>
+    ${logs.data.map((l) => `<tr><td>${fmtDate(l.logged_on)}</td><td>${esc(l.profiles?.display_name)}</td><td class="num"><b>${fmtN(l.loops)}</b></td><td class="muted small">${esc(l.note)}${isHttp(l.strava_url) ? ` <a href="${esc(l.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</td><td class="num"><button class="btn danger sm" data-del="${l.id}">Delete</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No loops logged yet.</div>'}</section>`;
+
+  body.querySelector('#addlog').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = formObj(e.target);
+    const { error } = await sb.from('loop_logs').insert({ challenge_id: c.id, user_id: f.user_id, loops: Number(f.loops), logged_on: f.logged_on, note: f.note.trim() });
+    if (error) return toast(error.message, 'err'); toast('Entry added'); location.reload();
+  });
+  body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    if (!confirm('Delete this entry?')) return;
+    const { error } = await sb.from('loop_logs').delete().eq('id', b.dataset.del);
+    if (error) return toast(error.message, 'err'); toast('Deleted'); location.reload();
+  }));
+  body.querySelector('#csv')?.addEventListener('click', () => {
+    const q = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [['Rank', 'Name', 'Loops', 'Entries'].join(',')].concat(rows.map((r, i) => [i + 1, q(r.display_name), r.total_loops, r.entries].join(',')));
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')], { type: 'text/csv' }));
+    a.download = `${c.title.replace(/\W+/g, '-').toLowerCase()}-leaderboard.csv`; a.click();
+  });
+}
+
+/* ---------- winners ---------- */
+async function winnersTab(body, c, alive) {
+  const [w, lb] = await Promise.all([
+    sb.from('winners').select('*').eq('challenge_id', c.id).order('place', { nullsFirst: false }),
+    sb.rpc('get_leaderboard', { p_challenge: c.id }),
+  ]);
+  if (!alive()) return; if (w.error) throw w.error;
+  const rows = lb.data || [];
+  body.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));align-items:start">
+  <section><h3 style="margin-bottom:12px">Winners</h3>${w.data.length ? w.data.map((x) => `<div class="winner" style="margin-bottom:10px"><div class="medal">${{ 1: '🥇', 2: '🥈', 3: '🥉' }[x.place] || '🏅'}</div>
+    <div style="flex:1"><b>${esc(x.display_name)}</b><div class="small muted">${esc(x.category)}${x.note ? ' · ' + esc(x.note) : ''}</div></div><button class="btn danger sm" data-del="${x.id}">Remove</button></div>`).join('') : '<div class="empty">No winners yet.</div>'}
+    ${rows.length ? '<button class="btn lime sm" id="auto" style="margin-top:8px">🏆 Fill top 3 from leaderboard</button>' : ''}</section>
+  <section><h3 style="margin-bottom:12px">Add a winner</h3><form id="wf" class="card">
+    <div class="field"><label>Runner</label><select name="user_id"><option value="">— Type a name instead —</option>${rows.map((r) => `<option value="${r.user_id}" data-n="${esc(r.display_name)}">${esc(r.display_name)} (${fmtN(r.total_loops)} loops)</option>`).join('')}</select></div>
+    <div class="field"><label>Or name</label><input name="name" placeholder="Only if not in the list"></div>
+    <div class="fgrid"><div><label>Place</label><select name="place"><option value="">None (award)</option><option>1</option><option>2</option><option>3</option></select></div>
+    <div><label>Category</label><input name="category" value="Most loops" required></div></div>
+    <div class="field" style="margin-top:14px"><label>Note</label><input name="note" placeholder="e.g. 42 loops!"></div><button class="btn">Add winner</button></form></section></div>`;
+  const done = (m) => { toast(m); location.reload(); };
+  body.querySelector('#wf').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = formObj(e.target); const sel = e.target.user_id.selectedOptions[0];
+    const name = (f.name || sel.dataset.n || '').trim(); if (!name) return toast('Pick a runner or type a name', 'err');
+    const { error } = await sb.from('winners').insert({ challenge_id: c.id, user_id: f.user_id || null, display_name: name, place: f.place ? Number(f.place) : null, category: f.category.trim(), note: f.note.trim() });
+    if (error) return toast(error.message, 'err'); done('Winner added');
+  });
+  body.querySelectorAll('[data-del]').forEach((b) => b.addEventListener('click', async () => {
+    const { error } = await sb.from('winners').delete().eq('id', b.dataset.del); if (error) return toast(error.message, 'err'); done('Removed');
+  }));
+  body.querySelector('#auto')?.addEventListener('click', async () => {
+    if (w.data.some((x) => x.category === 'Most loops') && !confirm('Add top 3 again? "Most loops" winners already exist.')) return;
+    const top = rows.filter((r) => Number(r.total_loops) > 0).slice(0, 3).map((r, i) => ({ challenge_id: c.id, user_id: r.user_id, display_name: r.display_name, place: i + 1, category: 'Most loops', note: `${fmtN(r.total_loops)} loops` }));
+    if (!top.length) return toast('No loops logged yet', 'err');
+    const { error } = await sb.from('winners').insert(top); if (error) return toast(error.message, 'err'); done('Top 3 added');
+  });
+}
+
+/* ---------- announcements ---------- */
+async function announceTab(body, c, alive) {
+  const [a, p] = await Promise.all([
+    sb.from('announcements').select('*').eq('challenge_id', c.id).order('created_at', { ascending: false }),
+    sb.from('challenge_participants').select('profiles(email_opt_in)').eq('challenge_id', c.id),
+  ]);
+  if (!alive()) return; if (a.error) throw a.error;
+  const total = (p.data || []).length, mailable = (p.data || []).filter((x) => x.profiles?.email_opt_in).length;
+  body.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">
+  <section><h3 style="margin-bottom:12px">New announcement</h3><form id="af" class="card">
+    <div class="field"><label>Subject</label><input name="subject" required maxlength="120" placeholder="Saturday group run + taco meetup!"></div>
+    <div class="field"><label>Message</label><textarea name="body" required style="min-height:180px" placeholder="Meet at the trailhead at 7am…"></textarea></div>
+    <div class="field"><label class="check"><input type="checkbox" name="email" checked> Email it to registered runners (${mailable} of ${total} will receive it)</label></div>
+    <button class="btn" id="send">Post announcement</button></form></section>
+  <section><h3 style="margin-bottom:12px">Sent</h3>${a.data.length ? a.data.map((x) => `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.subject)}</b><span class="small muted">${fmtDate(x.created_at.slice(0, 10))}</span></div>
+    <div class="rich small" style="margin-top:8px">${richText(x.body)}</div><div class="small muted" style="margin-top:8px">${x.emailed_at ? `✉️ Emailed to ${x.sent_count}` : x.send_email ? '⚠️ Not emailed' : 'In-app only'}
+    ${!x.emailed_at && x.send_email ? ` · <a href="#" data-retry="${x.id}">Retry email</a>` : ''} · <a href="#" data-del="${x.id}">Delete</a></div></div>`).join('') : '<div class="empty">Nothing posted yet.</div>'}</section></div>`;
+
+  const email = async (id) => {
+    const { data, error } = await sb.functions.invoke('send-announcement', { body: { announcement_id: id } });
+    if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} throw new Error(m); }
+    return data.sent;
+  };
+  body.querySelector('#af').addEventListener('submit', async (e) => {
+    e.preventDefault(); const f = formObj(e.target); const btn = body.querySelector('#send'); btn.disabled = true;
+    const { data, error } = await sb.from('announcements').insert({ challenge_id: c.id, subject: f.subject.trim(), body: f.body.trim(), send_email: !!f.email }).select().single();
+    if (error) { btn.disabled = false; return toast(error.message, 'err'); }
+    if (f.email) { try { const n = await email(data.id); toast(`Posted & emailed to ${n} runner${n === 1 ? '' : 's'} ✉️`); } catch (err) { toast(`Posted, but email failed: ${err.message}`, 'err'); await new Promise((r) => setTimeout(r, 1200)); } }
+    else toast('Posted');
+    location.reload();
+  });
+  body.querySelectorAll('[data-retry]').forEach((l) => l.addEventListener('click', async (e) => {
+    e.preventDefault(); try { const n = await email(l.dataset.retry); toast(`Emailed ${n}`); location.reload(); } catch (err) { toast(err.message, 'err'); }
+  }));
+  body.querySelectorAll('[data-del]').forEach((l) => l.addEventListener('click', async (e) => {
+    e.preventDefault(); if (!confirm('Delete this announcement? (Emails already sent can\'t be recalled.)')) return;
+    const { error } = await sb.from('announcements').delete().eq('id', l.dataset.del); if (error) return toast(error.message, 'err'); location.reload();
+  }));
+}
