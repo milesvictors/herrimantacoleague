@@ -9,7 +9,7 @@ winners and announcement emails.
 ## Setup (~10 min)
 
 1. **Supabase project** → SQL editor → run `supabase/migrations/001_init.sql`.
-2. **Auth settings** (Authentication → Providers → Email): keep *Confirm email* **on** — admin rights are only granted to a
+2. **Auth settings** (Authentication → Providers → Email): keep *Confirm email* **on**. Admin rights are only granted to a
    *confirmed* `milesvictors@gmail.com`. Add your site URL (e.g. `https://taco.yourdomain.com`) under
    Authentication → URL Configuration → Site URL and Redirect URLs.
 3. **`js/config.js`** → paste your project URL and publishable/anon key (both are public by design; RLS protects data).
@@ -20,7 +20,7 @@ winners and announcement emails.
    ```
    Without a verified domain, Resend only delivers to your own address. Announcements still post in-app either way.
 5. **Deploy** the folder to any static host (Vercel/Netlify/Cloudflare Pages) and point your subdomain at it.
-6. Sign up on the site with `milesvictors@gmail.com`, confirm the email — you'll see an **Admin** link.
+6. Sign up on the site with `milesvictors@gmail.com`, confirm the email, and you'll see an **Admin** link.
 
 ## Run-club features
 

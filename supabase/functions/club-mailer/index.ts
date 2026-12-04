@@ -190,7 +190,7 @@ Deno.serve(async (req) => {
         if (stand.length) {
           inner += h2("Standings");
           inner += stand.map((s: any) => line(`<b style="color:#fff">${esc(s.c.emoji)} ${esc(s.c.title)}</b> <span style="color:#93a08f">· ${s.runners} runners · club logged ${fmtAmt(s.weekTotal, s.c.metric)} this week · ends ${esc(fmtDay(s.c.end_date))}</span>`
-            + (s.rank.length ? "<br>" + s.rank.slice(0, 5).map(([u, v]: any, i: number) => `${i + 1}. ${esc(names.get(u))} — ${fmtAmt(v, s.c.metric)}`).join("<br>") : `<br><span style="color:#93a08f">No entries yet — be the first!</span>`))).join("");
+            + (s.rank.length ? "<br>" + s.rank.slice(0, 5).map(([u, v]: any, i: number) => `${i + 1}. ${esc(names.get(u))}: ${fmtAmt(v, s.c.metric)}`).join("<br>") : `<br><span style="color:#93a08f">No entries yet. Be the first!</span>`))).join("");
         }
         if (meets.length) {
           inner += h2("This week's meetups");
@@ -205,7 +205,7 @@ Deno.serve(async (req) => {
           inner += news.map((n: any) => line(`<b style="color:#fff">${esc(n.subject)}</b><br>${esc(String(n.body).slice(0, 220))}${String(n.body).length > 220 ? "…" : ""}`)).join("");
         }
         inner += `<p style="margin:26px 0 0">${btn(site || "#", "Open the club")}</p>`;
-        return { to: p.email as string, subject: `🌮 Your Taco League week — ${fmtDay(today)}`, html: shell("Weekly recap", "The week in tacos", inner, site, "You're getting this weekly recap because you're a Herriman Taco League member.") };
+        return { to: p.email as string, subject: `🌮 Your Taco League week: ${fmtDay(today)}`, html: shell("Weekly recap", "The week in tacos", inner, site, "You're getting this weekly recap because you're a Herriman Taco League member.") };
       });
       if (!msgs.length) return json({ sent: 0 });
       const sent = await sendBatch(key, from, msgs);
@@ -233,7 +233,7 @@ Deno.serve(async (req) => {
             const p: any = who.get(r.user_id); markR.push({ meetup_id: m.id, occurs_on: o.date, user_id: r.user_id });
             if (!p) continue;
             const details = String(m.description ?? "").slice(0, 300);
-            const inner = `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#d5ddd1">Hey ${esc(p.display_name || "runner")} — you said you're in. Here's your reminder:</p>
+            const inner = `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#d5ddd1">Hey ${esc(p.display_name || "runner")}, you said you're in. Here's your reminder:</p>
               <div style="padding:14px 16px;background:#0f1711;border-left:3px solid #ff8a1f;border-radius:6px">
               <div style="font-size:18px;font-weight:700;color:#fff">${esc(m.title)}</div>
               <div style="margin-top:6px;font-size:15px;color:#eef2e9">🕗 ${esc(fmtWhen(o.start))}</div>
@@ -241,7 +241,7 @@ Deno.serve(async (req) => {
               ${going > 1 ? `<div style="margin-top:4px;font-size:13px;color:#93a08f">${going} runners are in</div>` : ""}</div>
               ${details ? `<p style="margin:14px 0 0;font-size:14px;line-height:1.6;color:#d5ddd1">${esc(details).replace(/\n/g, "<br>")}</p>` : ""}
               <p style="margin:22px 0 0">${m.map_url ? btn(m.map_url, "Map / route") + "&nbsp;&nbsp;" : ""}${btn(site + "/#/events", "See all meetups")}</p>`;
-            msgs.push({ to: p.email, subject: `⏰ Tomorrow: ${m.title} — ${fmtWhen(o.start)}`, html: shell("RSVP reminder", "See you out there", inner, site, "You're getting this because you RSVP'd to this meetup.") });
+            msgs.push({ to: p.email, subject: `⏰ Tomorrow: ${m.title} (${fmtWhen(o.start)})`, html: shell("RSVP reminder", "See you out there", inner, site, "You're getting this because you RSVP'd to this meetup.") });
             out.meetups++;
           }
         }
@@ -256,7 +256,7 @@ Deno.serve(async (req) => {
           for (const a of at ?? []) {
             const p: any = who.get(a.user_id); markE.push({ event_id: e.id, user_id: a.user_id });
             if (!p) continue;
-            const inner = `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#d5ddd1">Hey ${esc(p.display_name || "runner")} — <b>${esc(e.title)}</b> is tomorrow. You're on the going list!</p>
+            const inner = `<p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#d5ddd1">Hey ${esc(p.display_name || "runner")}, <b>${esc(e.title)}</b> is tomorrow. You're on the going list!</p>
               <div style="padding:14px 16px;background:#0f1711;border-left:3px solid #ff8a1f;border-radius:6px">
               <div style="font-size:18px;font-weight:700;color:#fff">${esc(e.emoji)} ${esc(e.title)}</div>
               <div style="margin-top:6px;font-size:15px;color:#eef2e9">📅 ${esc(fmtDay(e.starts_on))}${e.ends_on && e.ends_on !== e.starts_on ? ` – ${esc(fmtDay(e.ends_on))}` : ""}${e.time_note ? ` · ${esc(e.time_note)}` : ""}</div>

@@ -5,7 +5,7 @@ const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['meetups', 'Meet
   .map(([k, l]) => `<a href="#/admin${k ? '/' + k : ''}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
 const hqHead = (on, title) => `<div class="cover" style="padding-bottom:0"><div class="eyebrow">Admin</div><h1 style="font-size:clamp(34px,5vw,54px)">${title}</h1></div>${hqTabs(on)}`;
 
-const STATUS_HELP = { draft: 'Hidden from members', published: 'Visible; members can join & log (within the dates)', completed: 'Closed — read-only' };
+const STATUS_HELP = { draft: 'Hidden from members', published: 'Visible; members can join & log (within the dates)', completed: 'Closed, read-only' };
 
 /* ===================== overview ===================== */
 export async function adminOverview(app, alive) {
@@ -46,7 +46,7 @@ export async function adminOverview(app, alive) {
     <div id="chList"></div></section>
 
   <section class="section"><h2 style="margin-bottom:14px">Members</h2><div class="card" style="padding:8px 14px"><table><thead><tr><th>Name</th><th>Email</th><th>Joined</th><th>Emails</th><th>Terms</th></tr></thead><tbody>
-    ${members.data.map((m) => `<tr><td><b>${esc(m.display_name)}</b></td><td class="muted small">${esc(m.email)}</td><td class="muted small">${fmtDate(m.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="small">${m.email_opt_in ? '✓' : '—'}</td><td class="small" title="${esc(m.waiver_signed_name || '')}">${m.accepted_terms_version ? '✓ v' + m.accepted_terms_version : '—'}</td></tr>`).join('')}</tbody></table></div></section>`;
+    ${members.data.map((m) => `<tr><td><b>${esc(m.display_name)}</b></td><td class="muted small">${esc(m.email)}</td><td class="muted small">${fmtDate(m.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="small">${m.email_opt_in ? '✓' : '-'}</td><td class="small" title="${esc(m.waiver_signed_name || '')}">${m.accepted_terms_version ? '✓ v' + m.accepted_terms_version : '-'}</td></tr>`).join('')}</tbody></table></div></section>`;
   drawList();
   document.getElementById('chFilter').onchange = drawList;
   document.getElementById('chSort').onchange = drawList;
@@ -102,7 +102,7 @@ async function detailsTab(body, c) {
   <div class="field" style="margin-top:14px"><label>Tagline</label><input name="tagline" value="${esc(c.tagline)}" placeholder="How many loops can you stack in 31 days?"></div>
   <div class="fgrid"><div><label>Start date</label><input type="date" name="start_date" required value="${c.start_date}"></div>
     <div><label>End date</label><input type="date" name="end_date" required value="${c.end_date}"></div>
-    <div><label>Status</label><select name="status">${['draft', 'published', 'completed'].map((s) => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)} — ${STATUS_HELP[s]}</option>`).join('')}</select></div></div></div>
+    <div><label>Status</label><select name="status">${['draft', 'published', 'completed'].map((s) => `<option value="${s}" ${c.status === s ? 'selected' : ''}>${s[0].toUpperCase() + s.slice(1)}: ${STATUS_HELP[s]}</option>`).join('')}</select></div></div></div>
 
   <div class="card"><h3 style="margin-bottom:14px">What's the challenge?</h3>
     <div class="fgrid" style="margin-bottom:14px"><div><label>What are we counting?</label><select name="metric" id="metric">${Object.values(METRICS).map((m) => `<option value="${m.key}" ${c.metric === m.key ? 'selected' : ''}>${m.icon} ${m.label}</option>`).join('')}</select></div>
@@ -157,7 +157,7 @@ async function leaderboardTab(body, c, alive) {
   body.innerHTML = `<div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start">
    <section><h3 style="margin-bottom:12px">Leaderboard (${rows.length} runners)</h3>
     ${rows.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>#</th><th>Runner</th><th class="num">${esc(mt.short)}</th><th class="num">Entries</th><th>Last</th></tr></thead><tbody>
-      ${rows.map((r, i) => `<tr><td class="rank r${i + 1}" style="text-align:left">${i + 1}</td><td><b>${esc(r.display_name)}</b></td><td class="num"><b>${fmtN(r.total_loops)}</b></td><td class="num muted">${r.entries}</td><td class="muted small">${r.last_logged ? fmtDate(r.last_logged) : '—'}</td></tr>`).join('')}</tbody></table></div>
+      ${rows.map((r, i) => `<tr><td class="rank r${i + 1}" style="text-align:left">${i + 1}</td><td><b>${esc(r.display_name)}</b></td><td class="num"><b>${fmtN(r.total_loops)}</b></td><td class="num muted">${r.entries}</td><td class="muted small">${r.last_logged ? fmtDate(r.last_logged) : '-'}</td></tr>`).join('')}</tbody></table></div>
       <button class="btn ghost sm" id="csv" style="margin-top:12px">⬇ Export CSV</button>` : '<div class="empty">Nobody has joined yet.</div>'}</section>
    <section><h3 style="margin-bottom:12px">Add / adjust ${esc(mt.short.toLowerCase())}</h3><form id="addlog" class="card"><div class="field"><label>Runner</label><select name="user_id" required>${rows.map((r) => `<option value="${r.user_id}">${esc(r.display_name)}</option>`).join('')}</select></div>
      <div class="fgrid"><div><label>${esc(mt.short)}</label><input name="loops" type="number" step="${mt.step}" min="${mt.min}" max="${Number(c.max_per_entry) || mt.max}" required></div><div><label>Date</label><input name="logged_on" type="date" value="${today() > c.end_date ? c.end_date : today() < c.start_date ? c.start_date : today()}" required></div></div>
@@ -198,7 +198,7 @@ async function winnersTab(body, c, alive) {
     <div style="flex:1"><b>${esc(x.display_name)}</b><div class="small muted">${esc(x.category)}${x.note ? ' · ' + esc(x.note) : ''}</div></div><button class="btn danger sm" data-del="${x.id}">Remove</button></div>`).join('') : '<div class="empty">No winners yet.</div>'}
     ${rows.length ? '<button class="btn lime sm" id="auto" style="margin-top:8px">🏆 Fill top 3 from leaderboard</button>' : ''}</section>
   <section><h3 style="margin-bottom:12px">Add a winner</h3><form id="wf" class="card">
-    <div class="field"><label>Runner</label><select name="user_id"><option value="">— Type a name instead —</option>${rows.map((r) => `<option value="${r.user_id}" data-n="${esc(r.display_name)}">${esc(r.display_name)} (${fmtN(r.total_loops)} loops)</option>`).join('')}</select></div>
+    <div class="field"><label>Runner</label><select name="user_id"><option value="">Type a name instead</option>${rows.map((r) => `<option value="${r.user_id}" data-n="${esc(r.display_name)}">${esc(r.display_name)} (${fmtN(r.total_loops)} loops)</option>`).join('')}</select></div>
     <div class="field"><label>Or name</label><input name="name" placeholder="Only if not in the list"></div>
     <div class="fgrid"><div><label>Place</label><select name="place"><option value="">None (award)</option><option>1</option><option>2</option><option>3</option></select></div>
     <div><label>Category</label><input name="category" value="${esc(cat)}" required></div></div>
@@ -273,7 +273,7 @@ export async function adminMeetups(app, alive) {
   const draw = () => {
     const e = editing || { title: '', description: '', starts_at: '', location: '', map_url: '', recurrence: 'none', recurrence_until: '', duration_min: 120 };
     app.innerHTML = `${hqHead('meetups', 'Meetups & group runs')}
-    <p class="muted" style="max-width:660px">Casual get-togethers — group runs, taco nights. Set one up once and make it repeat weekly, every other week, or monthly. Big races, camps and trips live under <a href="#/admin/events">Events</a>.</p>
+    <p class="muted" style="max-width:660px">Casual get-togethers like group runs and taco nights. Set one up once and make it repeat weekly, every other week, or monthly. Big races, camps and trips live under <a href="#/admin/events">Events</a>.</p>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(340px,1fr));align-items:start;margin-top:18px">
     <section><h3 style="margin-bottom:12px">${editing ? 'Edit meetup' : 'Add a meetup'}</h3><form id="ef" class="card">
       <div class="field"><label>Title</label><input name="title" required value="${esc(e.title)}" placeholder="Saturday Taco Loop"></div>
@@ -284,7 +284,7 @@ export async function adminMeetups(app, alive) {
       <div><label>Length (minutes)</label><input type="number" name="duration_min" min="15" step="15" value="${e.duration_min || 120}"></div></div>
       <div class="field" style="margin-top:14px"><label>Map or Strava route link (optional)</label><input name="map_url" type="url" value="${esc(e.map_url)}" placeholder="https://www.strava.com/routes/…"></div>
       <div class="field"><label>Details</label><textarea name="description" placeholder="Pace, distance, what to bring, where we eat after…">${esc(e.description)}</textarea></div>
-      ${editing && e.recurrence !== 'none' ? `<div class="field"><label>Upcoming dates — tap to cancel / restore one</label><div class="row" id="occs"></div><div class="small muted" style="margin-top:6px">Cancelled dates are hidden from members and their RSVPs.</div></div>` : ''}
+      ${editing && e.recurrence !== 'none' ? `<div class="field"><label>Upcoming dates (tap to cancel or restore one)</label><div class="row" id="occs"></div><div class="small muted" style="margin-top:6px">Cancelled dates are hidden from members and their RSVPs.</div></div>` : ''}
       <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add meetup'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel editing</button>' : ''}</div></form></section>
     <section><h3 style="margin-bottom:12px">All meetups</h3>${data.length ? data.map((x) => { const n = nextOcc(x), rec = recurrenceLabel(x); return `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.title)}</b><span class="pill ${n ? 'active' : ''}">${n ? (rec ? 'Repeating' : 'Upcoming') : 'Past'}</span></div>
       <div class="small muted" style="margin:4px 0">${rec ? '🔁 ' + esc(rec) + '<br>' : ''}${n ? 'Next: ' + esc(fmtDT(n.start.toISOString())) : 'Last: ' + esc(fmtDT(x.starts_at))}${x.location ? ' · ' + esc(x.location) : ''}</div>
@@ -333,7 +333,7 @@ export async function adminEvents(app, alive) {
   const draw = () => {
     const e = editing || { title: '', category: 'race', emoji: '🏁', description: '', starts_on: '', ends_on: '', time_note: '', location: '', map_url: '', website_url: '', registration_url: '', registration_deadline: '', distances: '', cost: '', links: [], published: true };
     app.innerHTML = `${hqHead('events', 'Races, camps & big events')}
-    <p class="muted" style="max-width:660px">The big stuff — the McMarathon, the Taco Bell 50k, Corre Libre Run Camp. Members can say they're going or interested, and see who else is.</p>
+    <p class="muted" style="max-width:660px">The big stuff: the McMarathon, the Taco Bell 50k, Corre Libre Run Camp. Members can say they're going or interested, and see who else is.</p>
     <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(360px,1fr));align-items:start;margin-top:18px">
     <section><h3 style="margin-bottom:12px">${editing ? 'Edit event' : 'Add an event'}</h3><form id="ef" class="stack">
       <div class="card"><div class="fgrid" style="grid-template-columns:80px 1fr 1fr"><div><label>Emoji</label><input name="emoji" value="${esc(e.emoji)}" maxlength="4" style="text-align:center;font-size:22px"></div>
@@ -502,7 +502,7 @@ export async function adminClub(app, alive) {
   const acc = (pr.data || []).filter((x) => x.accepted_terms_version >= S.terms_version).length, tot = (pr.data || []).length;
   const row = (l = {}) => `<div class="linkrow" style="grid-template-columns:1fr 2fr auto"><input class="l-label" placeholder="Label (e.g. Strava club)" value="${esc(l.label)}"><input class="l-url" type="url" placeholder="https://…" value="${esc(l.url)}"><button type="button" class="btn danger sm l-del">✕</button></div>`;
   app.innerHTML = `${hqHead('club', 'Club info')}
-  <p class="muted" style="max-width:660px">This is the story shown on your public homepage. Make it yours — these are starter drafts.</p>
+  <p class="muted" style="max-width:660px">This is the story shown on your public homepage. Make it yours. These are starter drafts.</p>
   <form id="cf" class="stack" style="margin-top:16px">
    <div class="card"><div class="field"><label>Why we run (mental, emotional &amp; physical health)</label><textarea name="why_we_run" style="min-height:220px">${esc(S.why_we_run)}</textarea>
      <div class="small muted" style="margin-top:6px">Your story, in your voice. Blank lines make paragraphs.</div></div>
@@ -511,10 +511,10 @@ export async function adminClub(app, alive) {
      <h3 style="margin:6px 0">Find us online</h3><p class="muted small">Strava club, Instagram, Still I Run chapter page, etc.</p>
      <div id="links">${(S.links || []).map(row).join('')}</div><button type="button" class="btn ghost sm" id="addl">+ Add link</button></div>
    <div class="card"><h3 style="margin-bottom:4px">Code of conduct &amp; waiver</h3>
-     <p class="muted small" style="margin-bottom:12px">Every member must agree to these (typing their name) before they can use the site. Currently version ${S.terms_version} — ${acc} of ${tot} members have accepted it. <b>The waiver text is a starting template, not legal advice — have it reviewed</b> (and check whether Still I Run requires its own). Use <code>## Heading</code> and <code>- bullets</code>.</p>
+     <p class="muted small" style="margin-bottom:12px">Every member must agree to these (typing their name) before they can use the site. Currently version ${S.terms_version}. ${acc} of ${tot} members have accepted it. <b>The waiver text is a starting template, not legal advice, so have it reviewed</b> (and check whether Still I Run requires its own). Use <code>## Heading</code> and <code>- bullets</code>.</p>
      <div class="field"><label>Code of conduct</label><textarea name="code_of_conduct" style="min-height:220px">${esc(S.code_of_conduct)}</textarea></div>
      <div class="field"><label>Participation waiver</label><textarea name="waiver" style="min-height:280px">${esc(S.waiver)}</textarea></div>
-     <div class="field"><label class="check"><input type="checkbox" name="bump"> I changed this in a way that matters — make everyone accept it again</label></div>
+     <div class="field"><label class="check"><input type="checkbox" name="bump"> I changed this in a way that matters, so make everyone accept it again</label></div>
      <div class="small muted">Public copy: <a href="#/terms" target="_blank">#/terms</a>. Signed names and the exact text each person accepted are stored.</div></div>
    <div class="row" style="justify-content:flex-end"><button class="btn">Save club info</button></div></form>`;
   const box = app.querySelector('#links');
@@ -525,6 +525,6 @@ export async function adminClub(app, alive) {
     const links = [...box.querySelectorAll('.linkrow')].map((r) => ({ label: r.querySelector('.l-label').value.trim(), url: r.querySelector('.l-url').value.trim() })).filter((l) => l.url);
     if (links.some((l) => !isHttp(l.url))) return toast('Links must start with http(s)://', 'err');
     const { error: er } = await sb.from('league_settings').update({ why_we_run: f.why_we_run, partner_note: f.partner_note.trim(), about: f.about, links, code_of_conduct: f.code_of_conduct, waiver: f.waiver, ...(f.bump ? { terms_version: S.terms_version + 1 } : {}) }).eq('id', 1);
-    if (er) return toast(er.message, 'err'); toast(f.bump ? 'Saved — everyone will be asked to accept again' : 'Saved ✓'); if (f.bump) adminClub(app, alive);
+    if (er) return toast(er.message, 'err'); toast(f.bump ? 'Saved. Everyone will be asked to accept again' : 'Saved ✓'); if (f.bump) adminClub(app, alive);
   });
 }

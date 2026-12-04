@@ -259,7 +259,7 @@ async function homeView(my) {
   if (!authed) {
     hero = `<div class="hero"><div class="hero-card"><div class="eyebrow">Trail running · Herriman, UT</div>
       <h1 style="margin-top:10px">Run the loops.<br><span>Earn the tacos.</span></h1>
-      <p class="lead">A trail running crew with a taco problem. Loops, vert and mileage challenges, group runs, big events, a group chat and good people — all paces welcome.</p>
+      <p class="lead">A trail running crew with a taco problem. Loops, vert and mileage challenges, group runs, big events, a group chat and good people. All paces welcome.</p>
       <div class="row"><a class="btn" href="#/join">Join the club</a><a class="btn ghost" href="#/login">Sign in</a></div>
       <div class="partner-badge">🤝 Unofficially partnered with <b>Still I Run</b></div></div></div>`;
   } else {
@@ -267,7 +267,7 @@ async function homeView(my) {
     const tot = Object.values(ms0).reduce((a, x) => a + x.total, 0);
     const cta = m ? `<div class="spot"><div><div class="eyebrow">You're in</div><h3>${esc(m.emoji)} ${esc(m.title)}</h3><p class="muted small" style="margin:4px 0 0">${fmtAmt(myTotals[m.id] || 0, metricOf(m))} so far${m.goal ? ` of ${fmtAmt(m.goal, metricOf(m))}` : ''} · ends ${fmtDate(m.end_date)}</p></div><a class="btn" href="#/challenge/${m.id}">${phase(m) === 'active' ? 'Log progress →' : 'View →'}</a></div>`
       : o ? `<div class="spot"><div><div class="eyebrow">${phase(o) === 'active' ? 'Live now' : 'Coming up'} · ${metricOf(o).icon} ${esc(metricOf(o).label)}</div><h3>${esc(o.emoji)} ${esc(o.title)}</h3><p class="muted small" style="margin:4px 0 0">${esc(o.tagline) || fmtRange(o.start_date, o.end_date)}</p></div><a class="btn" href="#/challenge/${o.id}">Join the challenge →</a></div>`
-      : `<div class="spot"><div><div class="eyebrow">Stay tuned</div><h3>Next challenge is brewing 🌮</h3><p class="muted small" style="margin:4px 0 0">You're registered — we'll email you when it drops. Hang out in Taco Talk until then.</p></div><a class="btn" href="#/chat">Open chat →</a></div>`;
+      : `<div class="spot"><div><div class="eyebrow">Stay tuned</div><h3>Next challenge is brewing 🌮</h3><p class="muted small" style="margin:4px 0 0">You're registered. We'll email you when it drops. Hang out in Taco Talk until then.</p></div><a class="btn" href="#/chat">Open chat →</a></div>`;
     hero = `<div class="hero" style="padding-bottom:10px"><div class="eyebrow">Herriman Taco League</div>
       <h1 style="margin:8px 0 22px">Hey ${esc((ctx.profile?.display_name || 'runner').split(' ')[0])}, <span>let's run.</span></h1>${cta}
       ${tot ? '' : '<p class="muted small" style="margin-top:12px">Log your first entry to unlock your first badge 🌮</p>'}</div>`;
@@ -277,19 +277,19 @@ async function homeView(my) {
 
   const steps = !authed ? sec('How it works', `<div class="grid g3">
     <div class="card"><div class="emoji">👟</div><h3 style="margin:12px 0 6px">1. Join up</h3><p class="muted">Make a free account in 30 seconds and jump into a challenge.</p></div>
-    <div class="card"><div class="emoji">⛰️</div><h3 style="margin:12px 0 6px">2. Stack the work</h3><p class="muted">Loops, vertical feet or miles — log your progress and watch the leaderboard move.</p></div>
+    <div class="card"><div class="emoji">⛰️</div><h3 style="margin:12px 0 6px">2. Stack the work</h3><p class="muted">Loops, vertical feet or miles. Log your progress and watch the leaderboard move.</p></div>
     <div class="card"><div class="emoji">🌮</div><h3 style="margin:12px 0 6px">3. Earn the tacos</h3><p class="muted">Badges, bragging rights, group runs and big events that end with good food.</p></div></div>`) : '';
 
-  const feat = !authed ? sec('Current & upcoming challenges', [...mineLive, ...open].length ? `<div class="grid g2">${open.concat(mineLive).map((c) => challengeCard(c, counts, null)).join('')}</div>` : '<div class="empty">The next challenge is coming soon — join the club to get the email. 🌮</div>')
+  const feat = !authed ? sec('Current & upcoming challenges', [...mineLive, ...open].length ? `<div class="grid g2">${open.concat(mineLive).map((c) => challengeCard(c, counts, null)).join('')}</div>` : '<div class="empty">The next challenge is coming soon. Join the club to get the email. 🌮</div>')
     : (mineLive.length ? sec('Your challenges', `<div class="grid g2">${mineLive.map((c) => challengeCard(c, counts, myTotals[c.id] || 0)).join('')}</div>`) : '')
       + (open.length ? sec('Open to join', `<div class="grid g2">${open.map((c) => challengeCard(c, counts, null)).join('')}</div>`) : '');
 
   const big = bigEvents.length ? sec('Races & big events', `<div class="grid g2">${bigEvents.slice(0, 4).map((e) => eventCardHtml(e, atOf(e))).join('')}</div>`, seeAll) : '';
-  const meet = sec('Meetups & group runs', occs.length ? `<div class="stack">${occs.map((o) => meetupHtml(o, rsOf(o))).join('')}</div>` : '<div class="empty">No group runs scheduled yet — stay tuned! 👀</div>', seeAll);
+  const meet = sec('Meetups & group runs', occs.length ? `<div class="stack">${occs.map((o) => meetupHtml(o, rsOf(o))).join('')}</div>` : '<div class="empty">No group runs scheduled yet. Stay tuned! 👀</div>', seeAll);
 
   const chatBox = authed ? `<div class="card"><div class="row between" style="margin-bottom:10px"><h3>Taco Talk 💬</h3><a class="btn ghost sm" href="#/chat">Open chat</a></div>
     ${(chat.data || []).length ? (chat.data || []).slice().reverse().map((m) => `<div class="mini"><b style="color:${nameColor(m.author_name)}">${esc(m.author_name)}</b> ${inline(m.body.length > 100 ? m.body.slice(0, 100).trimEnd() + '…' : m.body)} <span class="muted small">${timeAgo(m.created_at)}</span></div>`).join('') : '<p class="muted">Nobody has said anything yet. Be the first!</p>'}</div>`
-    : `<div class="card center"><div class="emoji">💬</div><h3 style="margin:10px 0 6px">Taco Talk</h3><p class="muted">The crew group chat — meetup plans, trail beta, loop trash talk.</p><a class="btn" href="#/join">Join to chat</a></div>`;
+    : `<div class="card center"><div class="emoji">💬</div><h3 style="margin:10px 0 6px">Taco Talk</h3><p class="muted">The crew group chat for meetup plans, trail beta, loop trash talk.</p><a class="btn" href="#/join">Join to chat</a></div>`;
   const newsBox = (news.data || []).length ? (news.data || []).map((a) => `<div class="ann"><h3>${esc(a.subject)}</h3><div class="small muted" style="margin:2px 0 8px">${timeAgo(a.created_at)}</div><div class="rich">${richText(a.body)}</div></div>`).join('') : '<div class="empty">No news yet. Stay tuned!</div>';
 
   const legendBlock = (mt, rows) => (rows || []).length ? `<div class="small muted" style="margin:10px 0 6px">${mt.icon} ${esc(mt.label)}</div>${rows.map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="rank r${i + 1}">${['🥇', '🥈', '🥉'][i] || i + 1}</div><div class="n">${av(r.user_id, r.display_name)}<a class="plain" href="#/member/${r.user_id}">${esc(r.display_name)}</a></div><div class="tot">${fmtN(r.total_loops)}<small>${esc(mt.unit)}</small></div></div>`).join('')}` : '';
@@ -330,7 +330,7 @@ async function eventsView(my) {
   const occs = upcomingOccurrences(mts.data || [], 90, 40);
   app.innerHTML = `<div class="cover" style="padding-bottom:0"><div class="eyebrow">What's happening</div><h1 style="font-size:clamp(34px,5vw,54px)">Events &amp; meetups</h1>
     <p class="muted" style="max-width:640px;margin-top:10px">Races, camps and trips are <b>events</b>. Regular group runs and taco hangs are <b>meetups</b>.</p></div>
-    <section class="section"><h2 style="margin-bottom:14px">🏁 Races &amp; big events</h2>${up.length ? `<div class="grid g2">${up.map((e) => eventCardHtml(e, atOf(e))).join('')}</div>` : '<div class="empty">No big events on the calendar yet — stay tuned!</div>'}</section>
+    <section class="section"><h2 style="margin-bottom:14px">🏁 Races &amp; big events</h2>${up.length ? `<div class="grid g2">${up.map((e) => eventCardHtml(e, atOf(e))).join('')}</div>` : '<div class="empty">No big events on the calendar yet. Stay tuned!</div>'}</section>
     ${series.length ? `<section class="section"><h2 style="margin-bottom:14px">🔁 Regular meetups</h2><div class="row">${series.map((m) => `<div class="card" style="padding:14px 18px"><b>${esc(m.title)}</b><div class="small muted">${esc(recurrenceLabel(m))} · ${esc(new Date(m.starts_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}${m.location ? ' · ' + esc(m.location) : ''}</div></div>`).join('')}</div></section>` : ''}
     <section class="section"><h2 style="margin-bottom:14px">🌮 Upcoming meetups</h2>${occs.length ? `<div class="stack">${occs.map((o) => meetupHtml(o, rsOf(o))).join('')}</div>` : '<div class="empty">No meetups scheduled yet.</div>'}</section>
     ${past.length ? `<section class="section"><h2 style="margin-bottom:14px">Past events</h2><div class="card" style="padding:8px 14px"><table><tbody>${past.map((e) => `<tr><td>${esc(e.emoji)} <a href="#/event/${e.id}">${esc(e.title)}</a></td><td class="muted small">${esc(fmtEventDates(e.starts_on, e.ends_on))}</td><td class="muted small">${esc(e.location)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
@@ -358,7 +358,7 @@ async function eventView(id, my) {
       <a class="btn ghost" href="${eventAllDayIcs(e)}" download="taco-event.ics">+ Calendar</a></div></div>
   <div class="grid" style="grid-template-columns:repeat(auto-fit,minmax(320px,1fr));margin-top:34px;align-items:start">
     <section><h2 style="margin-bottom:14px">About</h2><div class="card rich">${e.description ? richText(e.description) : '<p class="muted">Details coming soon.</p>'}${linksBlock(e) ? `<h4>Routes &amp; links</h4>${linksBlock(e)}` : ''}</div></section>
-    <section><h2 style="margin-bottom:14px">Who's in</h2><div class="card">${authed ? `<div class="small muted" style="margin-bottom:8px">${going.length} going · ${maybe.length} interested</div>${going.map((a) => `<div class="mini">🏁 <b>${esc(a.display_name)}</b></div>`).join('')}${maybe.map((a) => `<div class="mini">⭐ ${esc(a.display_name)} <span class="muted small">interested</span></div>`).join('') || ''}${at.length ? '' : '<p class="muted">Nobody yet — be the first!</p>'}` : '<p class="muted">Join the club to see who is going.</p>'}</div></section></div>`;
+    <section><h2 style="margin-bottom:14px">Who's in</h2><div class="card">${authed ? `<div class="small muted" style="margin-bottom:8px">${going.length} going · ${maybe.length} interested</div>${going.map((a) => `<div class="mini">🏁 <b>${esc(a.display_name)}</b></div>`).join('')}${maybe.map((a) => `<div class="mini">⭐ ${esc(a.display_name)} <span class="muted small">interested</span></div>`).join('') || ''}${at.length ? '' : '<p class="muted">Nobody yet. Be the first!</p>'}` : '<p class="muted">Join the club to see who is going.</p>'}</div></section></div>`;
   mountStrava(app); bindRsvp();
 }
 
@@ -377,7 +377,7 @@ async function chatView(my) {
     box.innerHTML = older + (msgs.length ? msgs.map((m) => `<div class="msg">${ctx.avatars?.get(m.user_id) ? `<a href="#/member/${m.user_id}" class="av"><img src="${esc(ctx.avatars.get(m.user_id))}" alt=""></a>` : `<a href="#/member/${m.user_id}" class="av" style="background:${nameColor(m.author_name)}">${esc(initials(m.author_name))}</a>`}
       <div class="mb"><div class="mh"><b style="color:${nameColor(m.author_name)}">${esc(m.author_name)}</b><span class="muted small">${timeAgo(m.created_at)}</span>
       ${m.user_id === ctx.user.id || ctx.isAdmin ? `<button class="x" data-del="${m.id}" title="Delete">✕</button>` : ''}</div><div class="mt">${inline(m.body)}</div></div></div>`).join('')
-      : '<div class="empty">No messages yet — say hi! 👋</div>');
+      : '<div class="empty">No messages yet. Say hi! 👋</div>');
     if (stick) box.scrollTop = box.scrollHeight;
   };
   const add = (m) => { if (msgs.some((x) => x.id === m.id)) return; const low = box.scrollHeight - box.scrollTop - box.clientHeight < 90; msgs.push(m); draw(low); };
@@ -528,7 +528,7 @@ function feedItemHtml(it) {
   const mt = METRICS[it.metric] || METRICS.loops;
   const body = it.kind === 'post'
     ? `${it.body ? `<div class="fbody">${esc(it.body).replace(/\n/g, '<br>')}</div>` : ''}${isHttp(it.photo_url) ? `<a href="${esc(it.photo_url)}" target="_blank" rel="noopener noreferrer"><img class="fphoto" src="${esc(it.photo_url)}" alt="" loading="lazy"></a>` : ''}`
-    : `<div class="fbody">🏃 Logged <b>${esc(fmtAmt(it.amount, mt))}</b> in <a href="#/challenge/${it.challenge_id}">${esc(it.challenge_title)}</a>${it.note || it.body ? ` — <span class="muted">“${esc(it.body)}”</span>` : ''}${isHttp(it.strava_url) ? ` <a href="${esc(it.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</div>`;
+    : `<div class="fbody">🏃 Logged <b>${esc(fmtAmt(it.amount, mt))}</b> in <a href="#/challenge/${it.challenge_id}">${esc(it.challenge_title)}</a>${it.note || it.body ? `  <span class="muted">“${esc(it.body)}”</span>` : ''}${isHttp(it.strava_url) ? ` <a href="${esc(it.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</div>`;
   return `<div class="fitem card" data-fid="${it.kind}:${it.id}"><div class="fh">${avatarHtml(it.display_name, it.avatar_url)}<div class="fw"><a class="plain" href="#/member/${it.user_id}"><b>${esc(it.display_name)}</b></a><div class="muted small">${timeAgo(it.created_at)}</div></div>${canDel ? `<button class="btn danger sm" data-delpost="${it.id}" data-photo="${esc(it.photo_url)}">Delete</button>` : ''}</div>
     ${body}<div class="fa"><button class="kudo ${it.i_kudoed ? 'on' : ''}" data-kudo="${it.kind}:${it.id}" data-n="${it.kudos}">👏 <span class="kn">${Number(it.kudos) || ''}</span> <small>${it.i_kudoed ? 'Kudos!' : 'Kudos'}</small></button></div></div>`;
 }
@@ -568,7 +568,7 @@ async function logView(my) {
      <div class="row"><button type="button" class="btn ghost sm" id="pclear" hidden>Remove photo</button><button class="btn sm" id="ppost">Post</button></div></div></form>
    <div class="feed" id="feed" style="margin-top:18px"></div><div class="center" style="margin:18px 0"><button class="btn ghost" id="more" ${items.length < PAGE ? 'hidden' : ''}>Load more</button></div>`;
   const feed = document.getElementById('feed');
-  const draw = () => { feed.innerHTML = items.length ? items.map(feedItemHtml).join('') : '<div class="empty">Nothing here yet — be the first to post!</div>'; };
+  const draw = () => { feed.innerHTML = items.length ? items.map(feedItemHtml).join('') : '<div class="empty">Nothing here yet. Be the first to post!</div>'; };
   draw(); bindFeed(feed);
   let blob = null;
   const form = document.getElementById('pform'), prev = document.getElementById('ppreview'), clr = document.getElementById('pclear');
@@ -624,14 +624,14 @@ function termsGate() {
     <h3 style="margin:18px 0 8px">Participation waiver</h3><div class="termsbox rich">${richText(t.waiver)}</div>
     <form id="tf" style="margin-top:18px"><div class="field"><label class="check"><input type="checkbox" name="ok" required> I have read and agree to the Code of Conduct and the Participation Waiver</label></div>
     <div class="field"><label>Type your full name as your signature</label><input name="name" required minlength="2" maxlength="80" autocomplete="name" value="${esc(ctx.profile.waiver_signed_name || '')}"></div>
-    <button class="btn" style="width:100%">I agree — let's run 🌮</button></form>
+    <button class="btn" style="width:100%">I agree, let's run 🌮</button></form>
     <p class="center small muted" style="margin-top:14px"><a href="#" id="tsignout">Sign out instead</a></p></div>`;
   document.getElementById('tsignout').onclick = async (e) => { e.preventDefault(); await sb.auth.signOut(); await setSession(null); location.hash = '#/'; route(); };
   document.getElementById('tf').addEventListener('submit', async (e) => {
     e.preventDefault(); const f = formObj(e.target);
     const { error } = await sb.rpc('accept_terms', { p_name: f.name.trim() });
     if (error) return toast(error.message, 'err');
-    await setSession((await sb.auth.getSession()).data.session); toast('Thanks — welcome! 🌮');
+    await setSession((await sb.auth.getSession()).data.session); toast('Thanks, welcome! 🌮');
     if (location.hash === '#/' || !location.hash) route(); else location.hash = '#/';
   });
 }
@@ -696,7 +696,7 @@ async function membersView(my) {
   app.innerHTML = `<div class="cover"><div class="eyebrow">The crew</div><h1>Members</h1><p class="muted">${data.length} runner${data.length === 1 ? '' : 's'} and counting. Find a running partner.</p></div>
     <div class="field" style="max-width:420px;margin-top:18px"><input id="msearch" type="search" placeholder="Search by name, pace or trail…"></div>
     <div id="mgrid" class="grid g3" style="margin-top:14px"></div>
-    ${data.some((m) => m.id === ctx.user.id) && !ctx.profile?.bio ? '<p class="muted small" style="margin-top:18px">👋 Your card looks empty — <a href="#/profile">add a photo and a bio</a> so people can say hi.</p>' : ''}`;
+    ${data.some((m) => m.id === ctx.user.id) && !ctx.profile?.bio ? '<p class="muted small" style="margin-top:18px">👋 Your card looks empty. <a href="#/profile">Add a photo and a bio</a> so people can say hi.</p>' : ''}`;
   const draw = () => {
     const q = document.getElementById('msearch').value.trim().toLowerCase();
     const list = data.filter((m) => !q || [m.display_name, m.pace, m.home_trail, m.bio].join(' ').toLowerCase().includes(q));
@@ -715,7 +715,7 @@ async function memberView(id, my) {
   <div class="card mprofile">${avatarHtml(m.display_name, m.avatar_url, 'xxl')}
     <div style="min-width:0"><div class="row between"><h2 style="font-size:38px">${esc(m.display_name)}</h2>${me ? '<a class="btn ghost sm" href="#/profile">Edit profile</a>' : ''}</div>
     <div class="row" style="gap:8px;margin:8px 0">${m.pace ? `<span class="pill">🏃 ${esc(m.pace)}</span>` : ''}${m.home_trail ? `<span class="pill">📍 ${esc(m.home_trail)}</span>` : ''}<span class="pill">Joined ${fmtDate(m.joined.slice(0, 10), { month: 'short', year: 'numeric' })}</span></div>
-    ${m.bio ? `<p style="white-space:pre-wrap;margin:10px 0">${esc(m.bio)}</p>` : me ? '<p class="muted">Add a bio so people know who you are — <a href="#/profile">edit profile</a>.</p>' : ''}
+    ${m.bio ? `<p style="white-space:pre-wrap;margin:10px 0">${esc(m.bio)}</p>` : me ? '<p class="muted">Add a bio so people know who you are (<a href="#/profile">edit profile</a>).</p>' : ''}
     ${isHttp(m.strava_url) ? `<a class="btn ghost sm" href="${esc(m.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</div></div>
   ${stats.length ? `<section class="section"><h2 style="margin-bottom:14px">In the league</h2><div class="stats">${stats.map((x) => { const mt = METRICS[x.metric] || METRICS.loops;
     return `<div class="card stat"><b>${fmtAmt(Number(x.total), x.metric).replace(/ \S+$/, '')}</b><span>${esc(mt.label)} · ${x.challenges} challenge${Number(x.challenges) === 1 ? '' : 's'}</span></div>`; }).join('')}</div></section>` : '<p class="muted" style="margin-top:20px">No challenges yet.</p>'}`;

@@ -77,7 +77,7 @@ The Herriman Taco League is a place where every runner belongs, at any pace, any
 ## If something's not right
 Talk to Miles or any club organizer. Concerns are taken seriously and handled privately. Anyone who makes the club unsafe or unwelcome for others may be removed from events, chat, or the club.$coc$,
  waiver = $w$## Participation waiver and release
-**Please read this carefully. It is a template and should be reviewed by the club's organizers (and your Still I Run chapter, if it requires its own waiver) before it is relied upon.**
+
 
 By joining the Herriman Taco League and taking part in its runs, challenges, events and activities, I agree to the following:
 
