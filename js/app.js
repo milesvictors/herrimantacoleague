@@ -478,7 +478,7 @@ async function challengeView(id, my) {
   if (ctx.user) reqs.push(
     sb.from('challenge_participants').select('challenge_id').eq('challenge_id', id).eq('user_id', ctx.user.id),
     sb.from('loop_logs').select('*').eq('challenge_id', id).eq('user_id', ctx.user.id).order('logged_on', { ascending: false }).order('created_at', { ascending: false }),
-    sb.rpc('get_leaderboard', { p_challenge: id }),
+    sb.rpc(c.kind === 'punchcard' ? 'get_punch_leaderboard' : 'get_leaderboard', { p_challenge: id }),
     sb.from('announcements').select('*').eq('challenge_id', id).order('created_at', { ascending: false }));
   const res = await Promise.all(reqs);
   if (my !== tok) return;
@@ -486,13 +486,17 @@ async function challengeView(id, my) {
   if (ctx.user) { joined = (res[1].data || []).length > 0; logs = res[2].data || []; lb = res[3].data || []; anns = res[4].data || []; }
   const myTotal = logs.reduce((s, l) => s + Number(l.loops), 0);
   const myRank = lb.findIndex((r) => r.user_id === ctx.user?.id) + 1;
-  const max = Math.max(1, ...lb.map((r) => Number(r.total_loops)));
+  const isPunch = c.kind === 'punchcard', N = c.slot_count || 0, strict = c.slot_mode === 'strict';
+  const val = (r) => isPunch ? Number(r.slots) : Number(r.total_loops);
+  const max = Math.max(1, ...lb.map(val), isPunch ? N : 1);
+  const punched = new Map(logs.filter((l) => l.slot).map((l) => [l.slot, l]));
+  const dayKey = (n) => { const t = new Date(c.start_date + 'T00:00:00Z'); t.setUTCDate(t.getUTCDate() + n - 1); return t.toISOString().slice(0, 10); };
   const canLog = joined && ph === 'active';
   const mt = metricOf(c), mlow = mt.short.toLowerCase();
   const goalPct = c.goal ? Math.min(100, (myTotal / Number(c.goal)) * 100) : 0;
   const goalBar = c.goal && joined ? `<div style="margin-top:16px;max-width:520px"><div class="row between small"><span>🎯 Your goal</span><span class="muted">${fmtAmt(myTotal, mt)} of ${fmtAmt(c.goal, mt)} · ${Math.floor(goalPct)}%</span></div><div class="goal"><div style="width:${goalPct}%"></div></div></div>` : '';
 
-  const facts = [['🏷 Type', `${mt.icon} ${mt.label}`], ['🎯 Goal', c.goal ? fmtAmt(c.goal, mt) : ''], ['📍 Where', c.location], [mt.key === 'loops' ? '🔁 Loop' : '📏 Course', c.loop_distance], [mt.key === 'loops' ? '⛰ Climb' : '⛰ Elevation', c.loop_elevation]].filter((x) => x[1])
+  const facts = [['🏷 Type', `${mt.icon} ${mt.label}`], ['🎯 Goal', c.goal ? fmtAmt(c.goal, mt) : ''], [isPunch ? '🎟 Card' : '', isPunch ? `${N} days · ${strict ? 'Strict' : 'Mix & match'}` : ''], ['📍 Where', c.location], [mt.key === 'loops' ? '🔁 Loop' : '📏 Course', c.loop_distance], [mt.key === 'loops' ? '⛰ Climb' : '⛰ Elevation', c.loop_elevation]].filter((x) => x[1])
     .map(([k, v]) => `<div class="stat"><b style="font-size:22px">${esc(v)}</b><span>${k}</span></div>`).join('');
 
   app.innerHTML = `
@@ -505,7 +509,15 @@ async function challengeView(id, my) {
     ${goalBar}
     <div class="row" style="margin-top:24px" id="joinbar">${joinBar(c, ph, joined)}</div></div>
 
-  ${canLog ? `<section class="section"><div class="card"><div class="row between" style="margin-bottom:12px"><h3>Log your ${esc(mlow)}</h3>
+  ${isPunch ? `<section class="section"><div class="card"><div class="row between" style="margin-bottom:6px"><h3>Your punch card</h3>
+      <div class="stats"><div class="stat"><b style="color:var(--taco)">${punched.size}<span style="font-size:16px;color:var(--muted)"> / ${N}</span></b><span>Days punched</span></div>${myRank ? `<div class="stat"><b>${medal(myRank)}</b><span>Rank</span></div>` : ''}</div></div>
+    <p class="small muted" style="margin:0 0 14px">${strict ? `Strict card: day N is run on the Nth date, starting ${esc(fmtDate(c.start_date))}. Each run must be at least as far as its day number (${esc(mt.unit)}).`
+      : `Mix and match: pick any day on the card and punch it with a run of at least that distance, on any date in the challenge. For example, a 12 ${esc(mt.unit)} run can punch day 12 or any lower day.`}</p>
+    <div class="punchgrid">${Array.from({ length: N }, (_, i) => i + 1).map((n) => { const l = punched.get(n), locked = !l && strict && dayKey(n) > today();
+      return `<button type="button" class="punch ${l ? 'done' : ''} ${locked ? 'locked' : ''}" data-slot="${n}" title="${l ? 'Punched' : locked ? 'Opens ' + fmtDate(dayKey(n)) : 'Punch day ' + n}"><span class="pn">${n}</span><span class="pm">${l ? fmtN(l.loops) + ' ' + esc(mt.unit) : strict ? esc(fmtDate(dayKey(n))) : esc(mt.unit)}</span></button>`; }).join('')}</div>
+    <div id="punchpane" style="margin-top:16px"></div>
+    ${!joined && ph === 'active' ? '<p class="small muted" style="margin:12px 0 0">Join the challenge above to start punching.</p>' : ''}</div></section>`
+  : canLog ? `<section class="section"><div class="card"><div class="row between" style="margin-bottom:12px"><h3>Log your ${esc(mlow)}</h3>
       <div class="stats"><div class="stat"><b style="color:var(--taco)">${fmtN(myTotal)}</b><span>Your ${esc(mlow)}</span></div>${myRank ? `<div class="stat"><b>${medal(myRank)}</b><span>Rank</span></div>` : ''}</div></div>
     <form id="logf" class="fgrid" style="align-items:end">
       <div><label>${{ loops: 'Loops completed', vert: 'Vertical feet gained', distance: 'Miles covered' }[mt.key]}</label><input name="loops" type="number" min="${mt.min}" max="${Number(c.max_per_entry) || mt.max}" step="${mt.step}" ${mt.key === 'loops' ? 'value="1"' : 'placeholder="' + esc(mt.unit) + '"'} required></div>
@@ -523,15 +535,15 @@ async function challengeView(id, my) {
   <section><h2 style="margin-bottom:14px">Leaderboard</h2>
     ${!ctx.user ? '<div class="empty">Sign in to see the leaderboard.</div>'
       : !lb.length ? '<div class="empty">No runners yet. Be the first!</div>'
-      : `<div class="lb">${lb.map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="bar" style="width:${(Number(r.total_loops) / max) * 100}%"></div>
+      : `<div class="lb">${lb.map((r, i) => `<div class="lbrow ${r.user_id === ctx.user.id ? 'me' : ''}"><div class="bar" style="width:${(val(r) / max) * 100}%"></div>
           <div class="rank r${i + 1}">${i < 3 && Number(r.total_loops) > 0 ? medal(i + 1) : i + 1}</div><div class="n">${av(r.user_id, r.display_name)}<a class="plain" href="#/member/${r.user_id}">${esc(r.display_name)}</a>${r.user_id === ctx.user.id ? ' <span class="muted small">(you)</span>' : ''}</div>
-          <div class="tot">${fmtN(r.total_loops)}<small>${esc(mt.unit)}</small></div></div>`).join('')}</div>`}
+          <div class="tot">${isPunch ? `${r.slots}<small>/${N} days · ${fmtN(r.total_loops)} ${esc(mt.unit)}</small>` : `${fmtN(r.total_loops)}<small>${esc(mt.unit)}</small>`}</div></div>`).join('')}</div>`}
   </section></div>
 
   ${winners.length ? `<section class="section"><h2 style="margin-bottom:14px">🏆 Winners</h2><div class="grid g2">${winners.map((w) => `<div class="winner"><div class="medal">${w.place ? medal(w.place) : '🏅'}</div><div><b>${esc(w.display_name)}</b><div class="small muted">${esc(w.category)}${w.note ? ' · ' + esc(w.note) : ''}</div></div></div>`).join('')}</div></section>` : ''}
 
   ${joined && logs.length ? `<section class="section"><h2 style="margin-bottom:14px">Your log</h2><div class="card" style="padding:8px 14px"><table><thead><tr><th>Date</th><th class="num">${esc(mt.short)}</th><th>Note</th><th></th></tr></thead><tbody>
-    ${logs.map((l) => `<tr><td>${fmtDate(l.logged_on)}</td><td class="num"><b>${fmtN(l.loops)}</b></td><td class="muted small">${esc(l.note)}${isHttp(l.strava_url) ? ` <a href="${esc(l.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</td>
+    ${logs.map((l) => `<tr><td>${l.slot ? `<span class="pill">Day ${l.slot}</span> ` : ''}${fmtDate(l.logged_on)}</td><td class="num"><b>${fmtN(l.loops)}</b></td><td class="muted small">${esc(l.note)}${isHttp(l.strava_url) ? ` <a href="${esc(l.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</td>
     <td class="num">${ph === 'active' ? `<button class="btn danger sm" data-del="${l.id}">Delete</button>` : ''}</td></tr>`).join('')}</tbody></table></div></section>` : ''}
 
   ${joined || ctx.isAdmin ? `<section class="section"><h2 style="margin-bottom:14px">Announcements</h2>${anns.length ? anns.map((a) => `<div class="ann"><h3>${esc(a.subject)}</h3><div class="small muted" style="margin:2px 0 8px">${fmtDate(a.created_at.slice(0, 10), { month: 'long', day: 'numeric' })}</div><div class="rich">${richText(a.body)}</div></div>`).join('') : '<div class="empty">No announcements yet.</div>'}</section>` : ''}`;
@@ -549,6 +561,39 @@ async function challengeView(id, my) {
     if (error) { toast(error.message, 'err'); b.disabled = false; return; }
     toast(leave ? 'You left the challenge' : "You're in! 🌮"); route();
   });
+  const pane = document.getElementById('punchpane');
+  const clearSel = () => app.querySelectorAll('.punch.sel').forEach((x) => x.classList.remove('sel'));
+  app.querySelectorAll('.punch').forEach((tile) => tile.addEventListener('click', () => {
+    const n = Number(tile.dataset.slot), l = punched.get(n);
+    clearSel(); tile.classList.add('sel');
+    if (l) {
+      pane.innerHTML = `<div class="card" style="background:#0f1711"><b>Day ${n} punched ✓</b><div class="small muted" style="margin:4px 0 8px">${fmtN(l.loops)} ${esc(mt.unit)} on ${esc(fmtDate(l.logged_on))}${l.note ? ' · ' + esc(l.note) : ''}${isHttp(l.strava_url) ? ` · <a href="${esc(l.strava_url)}" target="_blank" rel="noopener noreferrer">Strava ↗</a>` : ''}</div>
+        ${ph === 'active' && joined ? `<button class="btn danger sm" data-unpunch="${l.id}">Un-punch this day</button>` : ''}</div>`;
+      pane.querySelector('[data-unpunch]')?.addEventListener('click', async (ev) => {
+        if (!confirm(`Un-punch day ${n}?`)) return;
+        const { error } = await sb.from('loop_logs').delete().eq('id', ev.target.dataset.unpunch);
+        if (error) return toast(error.message, 'err'); toast('Day un-punched'); refresh();
+      });
+      return;
+    }
+    if (!ctx.user) { pane.innerHTML = '<div class="empty">Sign in to punch your card.</div>'; return; }
+    if (!joined || ph !== 'active') { pane.innerHTML = `<div class="empty">${ph === 'active' ? 'Join the challenge to punch days.' : ph === 'upcoming' ? 'This challenge has not started yet.' : 'This challenge has ended.'}</div>`; return; }
+    if (strict && dayKey(n) > today()) { pane.innerHTML = `<div class="empty">Day ${n} opens on ${esc(fmtDate(dayKey(n)))}.</div>`; return; }
+    const maxDate = c.end_date < today() ? c.end_date : today();
+    pane.innerHTML = `<form id="pf" class="card" style="background:#0f1711"><h3 style="margin-bottom:10px">Punch day ${n}</h3><div class="fgrid">
+      <div><label>Distance (${esc(mt.unit)}, at least ${n})</label><input name="loops" type="number" min="${n}" max="200" step="${mt.step}" value="${n}" required></div>
+      <div><label>Date of the run</label><input name="logged_on" type="date" min="${strict ? dayKey(n) : c.start_date}" max="${strict ? dayKey(n) : maxDate}" value="${strict ? dayKey(n) : maxDate}" ${strict ? 'readonly' : ''} required></div>
+      <div><label>Strava activity link (optional)</label><input name="strava_url" type="url" placeholder="https://strava.com/activities/…"></div>
+      <div><label>Note (optional)</label><input name="note" maxlength="140" placeholder="Cold, dark, and worth it"></div></div>
+      <button class="btn lime" style="margin-top:12px">🎟 Punch day ${n}</button></form>`;
+    pane.querySelector('#pf').addEventListener('submit', async (ev) => {
+      ev.preventDefault(); const f = formObj(ev.target);
+      if (f.strava_url && !isHttp(f.strava_url)) return toast('Strava link must start with http(s)://', 'err');
+      const { error } = await sb.from('loop_logs').insert({ challenge_id: id, user_id: ctx.user.id, loops: Number(f.loops), logged_on: f.logged_on, note: f.note.trim(), strava_url: f.strava_url.trim(), slot: n });
+      if (error) return toast(error.code === '23505' ? `Day ${n} is already punched` : error.message, 'err');
+      toast(`Day ${n} punched! 🎟️🔥`); refresh();
+    });
+  }));
   document.getElementById('logf')?.addEventListener('submit', async (e) => {
     e.preventDefault(); const f = formObj(e.target);
     if (f.strava_url && !isHttp(f.strava_url)) return toast('Strava link must start with http(s)://', 'err');

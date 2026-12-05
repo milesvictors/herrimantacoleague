@@ -215,3 +215,15 @@ td.num,td .pill,td.muted.small,td .btn{white-space:nowrap;overflow-wrap:normal}
   th{padding:8px 6px} td{padding:9px 6px;font-size:14px}
   td .btn.sm{padding:6px 10px}
 }
+
+/* punch card */
+.punchgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(76px,1fr));gap:10px}
+.punch{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;aspect-ratio:1;border:2px dashed #3a4a3f;border-radius:14px;background:#0f1711;color:var(--text);cursor:pointer;padding:6px;font:inherit;transition:border-color .15s,transform .15s}
+.punch .pn{font-size:24px;font-weight:800;line-height:1}
+.punch .pm{font-size:11px;color:var(--muted);line-height:1.2;text-align:center}
+.punch:hover:not(.locked){border-color:var(--taco);transform:translateY(-1px)}
+.punch.sel{border-color:var(--taco);box-shadow:0 0 0 2px rgba(255,138,31,.3)}
+.punch.done{border:2px solid var(--lime);background:rgba(198,241,53,.08)}
+.punch.done .pn{color:var(--lime)}
+.punch.done::after{content:'✓';position:absolute;top:4px;right:7px;font-size:12px;color:var(--lime)}
+.punch.locked{opacity:.4;cursor:not-allowed}

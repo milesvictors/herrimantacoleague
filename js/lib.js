@@ -129,6 +129,7 @@ export const METRICS = {
   loops: { key: 'loops', label: 'Loops', unit: 'loops', one: 'loop', step: 0.5, min: 0.5, max: 200, icon: '🔁', short: 'Loops' },
   vert: { key: 'vert', label: 'Vertical feet', unit: 'ft', one: 'ft', step: 1, min: 1, max: 35000, icon: '⛰️', short: 'Vert ft' },
   distance: { key: 'distance', label: 'Distance (miles)', unit: 'mi', one: 'mi', step: 0.1, min: 0.1, max: 200, icon: '📏', short: 'Miles' },
+  distance_km: { key: 'distance_km', label: 'Distance (km)', unit: 'km', one: 'km', step: 0.1, min: 0.1, max: 200, icon: '📏', short: 'Km' },
 };
 export const metricOf = (c) => METRICS[c?.metric] || METRICS.loops;
 export const fmtAmt = (n, m) => `${fmtN(n)} ${Number(n) === 1 ? m.one : m.unit}`;
