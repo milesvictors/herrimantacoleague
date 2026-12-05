@@ -227,3 +227,10 @@ td.num,td .pill,td.muted.small,td .btn{white-space:nowrap;overflow-wrap:normal}
 .punch.done .pn{color:var(--lime)}
 .punch.done::after{content:'✓';position:absolute;top:4px;right:7px;font-size:12px;color:var(--lime)}
 .punch.locked{opacity:.4;cursor:not-allowed}
+
+/* challenge themes */
+.themedcover{position:relative;overflow:hidden;margin-top:18px;padding:32px 26px 26px;border-radius:20px;border:1px solid color-mix(in srgb,var(--taco) 40%,var(--line));background:radial-gradient(700px 260px at 100% 0,var(--tglow),transparent),linear-gradient(180deg,var(--panel2),var(--panel))}
+.themedcover::before{content:'';position:absolute;inset:0 0 auto 0;height:5px;background:linear-gradient(90deg,var(--taco),var(--lime),var(--taco2))}
+.themedcover .deco{position:absolute;top:16px;right:20px;display:flex;align-items:flex-start;gap:10px;opacity:.75;pointer-events:none}
+.themedcard{border-color:color-mix(in srgb,var(--taco) 45%,var(--line));background:radial-gradient(420px 130px at 100% 0,var(--tglow),transparent),linear-gradient(180deg,var(--panel2),var(--panel))}
+@media(max-width:560px){.themedcover{padding:26px 18px 20px}.themedcover .deco{opacity:.35}}

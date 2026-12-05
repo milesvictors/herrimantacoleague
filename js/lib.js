@@ -131,6 +131,35 @@ export const METRICS = {
   distance: { key: 'distance', label: 'Distance (miles)', unit: 'mi', one: 'mi', step: 0.1, min: 0.1, max: 200, icon: '📏', short: 'Miles' },
   distance_km: { key: 'distance_km', label: 'Distance (km)', unit: 'km', one: 'km', step: 0.1, min: 0.1, max: 200, icon: '📏', short: 'Km' },
 };
+/* ---------- challenge themes ---------- */
+// c1 = main accent, c2 = lighter accent, c3 = second accent, glow = soft background wash
+const T = (group, label, emoji, c1, c2, c3, glow, deco, title, tagline) => ({ group, label, emoji, c1, c2, c3, glow, deco, suggest: { title, tagline } });
+export const THEMES = {
+  taco: { group: 'Classic', label: 'Taco League', emoji: '🌮', c1: '', c2: '', c3: '', glow: '', deco: [], suggest: null },
+  newyear: T('Holidays', "New Year's", '🎆', '#f5c542', '#ffe08a', '#8ec5ff', 'rgba(245,197,66,.22)', ['🎆', '🥂', '✨'], "New Year's Kickoff", 'Start the year on your feet'),
+  valentines: T('Holidays', "Valentine's Day", '💘', '#ff5d8f', '#ff9bb8', '#ffc2d4', 'rgba(255,93,143,.22)', ['💘', '💌', '🌹'], "Valentine's Day Run", 'Fall in love with the miles'),
+  stpatricks: T('Holidays', "St. Patrick's Day", '☘️', '#3fcf5f', '#8ae28f', '#f5c542', 'rgba(63,207,95,.22)', ['☘️', '🍀', '🌈'], 'Lucky Miles', 'Chase the rainbow, find the gold'),
+  easter: T('Holidays', 'Easter', '🐰', '#b79cff', '#ffd36e', '#8fe3c0', 'rgba(183,156,255,.22)', ['🐰', '🥚', '🌷'], 'Egg-stra Miles', 'Hop to it'),
+  cinco: T('Holidays', 'Cinco de Mayo', '🌶️', '#ff5d5d', '#ff9a9a', '#3fcf5f', 'rgba(255,93,93,.2)', ['🌮', '🌶️', '🎉'], 'Cinco de Miles', 'Fiesta on the trails'),
+  fourth: T('Holidays', '4th of July', '🎇', '#ff5d5d', '#ff9a9a', '#6fb1ff', 'rgba(111,177,255,.22)', ['🎇', '🇺🇸', '⭐'], 'Fourth of July Firecracker', 'Light up the trails'),
+  halloween: T('Holidays', 'Halloween', '🎃', '#ff7518', '#ffa24d', '#a56bff', 'rgba(165,107,255,.22)', ['🎃', '👻', '🦇'], 'Spooky Miles', 'Run before the sun goes down'),
+  thanksgiving: T('Holidays', 'Thanksgiving', '🦃', '#e0842f', '#f0b25b', '#d9a15b', 'rgba(224,132,47,.22)', ['🦃', '🍂', '🥧'], 'Gratitude Miles', 'Earn the pie'),
+  hanukkah: T('Holidays', 'Hanukkah', '🕎', '#5aa9ff', '#a8d1ff', '#f5c542', 'rgba(90,169,255,.22)', ['🕎', '✨', '💙'], 'Eight Nights of Running', 'One run for every night'),
+  christmas: T('Holidays', 'Christmas', '🎄', '#ff5d5d', '#ff9a9a', '#5fd37a', 'rgba(95,211,122,.2)', ['🎄', '⛄', '🎁'], 'Twelve Days of Running', 'Punch your way to Christmas'),
+  spring: T('Seasons', 'Spring', '🌷', '#ff8fc1', '#ffc2de', '#8ae28f', 'rgba(255,143,193,.2)', ['🌷', '🌼', '🦋'], 'Spring Into Miles', 'The trails are waking up'),
+  summer: T('Seasons', 'Summer', '☀️', '#ffb020', '#ffd36e', '#4fd1e8', 'rgba(255,176,32,.22)', ['☀️', '🌻', '🍉'], 'Summer Sizzle', 'Early starts, long days'),
+  autumn: T('Seasons', 'Autumn', '🍂', '#e0842f', '#f0b25b', '#c9622f', 'rgba(224,132,47,.22)', ['🍂', '🍁', '🍄'], 'Fall Color Miles', 'Crisp air and golden trails'),
+  winter: T('Seasons', 'Winter', '❄️', '#7cc8ff', '#bfe3ff', '#e8f4ff', 'rgba(124,200,255,.22)', ['❄️', '⛄', '🧣'], 'Winter Warriors', 'Cold toes, warm hearts'),
+  redrock: T('Vibes', 'Red Rock Desert', '🏜️', '#e5703a', '#f2a273', '#f5c542', 'rgba(229,112,58,.24)', ['🏜️', '🌵', '🪨'], 'Red Rock Run', 'Slickrock and sunshine'),
+  mountain: T('Vibes', 'Mountain', '🏔️', '#6fa8dc', '#a9cdee', '#c6f135', 'rgba(111,168,220,.22)', ['🏔️', '🌲', '🦅'], 'Summit Seekers', 'Climb every ridge'),
+  forest: T('Vibes', 'Forest', '🌲', '#58c26a', '#9ae0a5', '#d9a15b', 'rgba(88,194,106,.2)', ['🌲', '🍄', '🦌'], 'Into the Woods', 'Singletrack and pine'),
+  sunrise: T('Vibes', 'Sunrise', '🌅', '#ff8a5c', '#ffb48f', '#ffd36e', 'rgba(255,138,92,.24)', ['🌅', '☕', '🐓'], 'Dawn Patrol', 'Beat the sun to the trailhead'),
+  night: T('Vibes', 'Night Run', '🌙', '#36e2ff', '#8aefff', '#a56bff', 'rgba(54,226,255,.18)', ['🌙', '🔦', '⭐'], 'Night Shift', 'Headlamps on'),
+  mud: T('Vibes', 'Mud & Rain', '🌧️', '#8fa86a', '#b9cc95', '#7cc8ff', 'rgba(143,168,106,.22)', ['🌧️', '🥾', '🐸'], 'Mud Season', 'Wet feet, big smiles'),
+};
+export const themeOf = (c) => THEMES[c?.theme] || THEMES.taco;
+// CSS variable overrides for a themed element (empty for the classic look)
+export const themeVars = (t) => (t && t.c1 ? `--taco:${t.c1};--taco2:${t.c2};--lime:${t.c3};--tglow:${t.glow};` : '');
 export const metricOf = (c) => METRICS[c?.metric] || METRICS.loops;
 export const fmtAmt = (n, m) => `${fmtN(n)} ${Number(n) === 1 ? m.one : m.unit}`;
 

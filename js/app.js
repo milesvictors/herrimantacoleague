@@ -1,5 +1,5 @@
 import { sb, configured, ctx, esc, richText, inline, today, fmtDate, fmtRange, fmtN, initials, phase, PHASE_LABEL,
-  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, avatarHtml, squarePhoto, fitPhoto, computeStats, BADGES, METRICS, metricOf, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
+  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, avatarHtml, squarePhoto, fitPhoto, computeStats, BADGES, METRICS, metricOf, themeOf, themeVars, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
 import { adminOverview, adminChallenge, adminMeetups, adminEvents, adminNews, adminInvite, adminEmails, adminMembers, adminModeration, adminGear, adminClub } from './admin.js';
 
 const app = document.getElementById('app');
@@ -50,7 +50,7 @@ const refresh = () => { keepScroll = true; route(); };
 async function route() {
   const my = ++tok; renderNav();
   if (chatChannel) { sb.removeChannel(chatChannel); chatChannel = null; }
-  app.onclick = null;
+  app.onclick = null; app.removeAttribute('style');
   const parts = (location.hash.replace(/^#\/?/, '').split('?')[0]).split('/').filter(Boolean);
   const [a, b, c] = parts;
   if (!keepScroll) window.scrollTo(0, 0);
@@ -163,7 +163,8 @@ function resetView() {
 /* ---------------- home / dashboard ---------------- */
 function challengeCard(c, counts, mine) {
   const ph = phase(c), mt = metricOf(c), n = counts[c.id] || { runners: 0, total_loops: 0 };
-  return `<a class="card hover" href="#/challenge/${c.id}">
+  const th = themeOf(c);
+  return `<a class="card hover ${th.c1 ? 'themedcard' : ''}" style="${themeVars(th)}" href="#/challenge/${c.id}">
     <div class="row between"><span class="emoji">${esc(c.emoji)}</span><span class="row" style="gap:6px"><span class="pill">${mt.icon} ${esc(mt.short)}</span><span class="pill ${ph}">${PHASE_LABEL[ph]}</span></span></div>
     <h3 style="margin-top:14px">${esc(c.title)}</h3>
     <p class="muted small" style="margin:6px 0 14px">${esc(c.tagline) || fmtRange(c.start_date, c.end_date)}</p>
@@ -472,7 +473,8 @@ async function challengeView(id, my) {
   const { data: c, error } = await sb.from('challenges').select('*').eq('id', id).maybeSingle();
   if (my !== tok) return; if (error) throw error;
   if (!c) { app.innerHTML = '<div class="empty">Challenge not found.</div>'; return; }
-  const ph = phase(c);
+  const ph = phase(c), th = themeOf(c);
+  app.setAttribute('style', themeVars(th));
   let joined = false, logs = [], lb = [], anns = [], winners = [];
   const reqs = [sb.from('winners').select('*').eq('challenge_id', id).order('place', { nullsFirst: false })];
   if (ctx.user) reqs.push(
@@ -501,7 +503,7 @@ async function challengeView(id, my) {
 
   app.innerHTML = `
   <a href="#/" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← All challenges</a>
-  <div class="cover"><div class="row" style="gap:14px"><span class="emoji" style="font-size:48px">${esc(c.emoji)}</span><span class="pill ${ph}">${PHASE_LABEL[ph]}</span></div>
+  <div class="cover ${th.c1 ? 'themedcover' : ''}">${th.c1 ? `<div class="deco" aria-hidden="true">${th.deco.map((d, i) => `<span style="font-size:${i ? 30 : 58}px">${d}</span>`).join('')}</div>` : ''}<div class="row" style="gap:14px"><span class="emoji" style="font-size:48px">${esc(c.emoji)}</span><span class="pill ${ph}">${PHASE_LABEL[ph]}</span></div>
     <h1 style="margin-top:12px">${esc(c.title)}</h1>
     <p class="lead muted" style="font-size:18px;margin:10px 0 0">${esc(c.tagline)}</p>
     <div class="stats" style="margin-top:22px"><div class="stat"><b>${fmtRange(c.start_date, c.end_date).split(' – ')[0]}</b><span>Starts</span></div>

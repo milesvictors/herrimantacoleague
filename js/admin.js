@@ -1,5 +1,5 @@
 import { avatarHtml, fitPhoto, emojiField, sb, esc, richText, today, fmtDate, fmtRange, fmtN, phase, PHASE_LABEL, toast, stravaInfo, mountStrava,
-  isHttp, formObj, fmtDT, toLocalInput, timeAgo, metricOf, METRICS, fmtAmt, EVENT_CATS, fmtEventDates, occurrences, recurrenceLabel } from './lib.js';
+  isHttp, formObj, fmtDT, toLocalInput, timeAgo, metricOf, METRICS, THEMES, fmtAmt, EVENT_CATS, fmtEventDates, occurrences, recurrenceLabel } from './lib.js';
 
 const hqTabs = (on) => `<div class="tabs">${[['', 'Overview'], ['meetups', 'Meetups'], ['events', 'Events'], ['news', 'News'], ['invite', 'Invite'], ['emails', 'Emails'], ['members', 'Members'], ['moderation', 'Moderation'], ['gear', 'Gear'], ['club', 'Club info']]
   .map(([k, l]) => `<a href="#/admin${k ? '/' + k : ''}" class="${k === on ? 'on' : ''}">${l}</a>`).join('')}</div>`;
@@ -67,7 +67,7 @@ export async function adminChallenge(app, id, tab, alive) {
     const d = new Date(); const next = new Date(d.getFullYear() + (d.getMonth() === 11 ? 1 : 0), (d.getMonth() + 1) % 12, 1);
     const pad = (n) => String(n).padStart(2, '0'); const ymd = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
     const end = new Date(next.getFullYear(), next.getMonth() + 1, 0);
-    c = { id: 'new', title: '', tagline: '', description: '', emoji: '🌮', status: 'draft', start_date: ymd(next), end_date: ymd(end), location: '', loop_distance: '', loop_elevation: '', meetup_info: '', links: [], metric: 'loops', goal: null, max_per_entry: 200, kind: 'standard', slot_count: 12, slot_mode: 'flexible' };
+    c = { id: 'new', title: '', tagline: '', description: '', emoji: '🌮', status: 'draft', start_date: ymd(next), end_date: ymd(end), location: '', loop_distance: '', loop_elevation: '', meetup_info: '', links: [], metric: 'loops', goal: null, max_per_entry: 200, kind: 'standard', slot_count: 12, slot_mode: 'flexible', theme: 'taco' };
     tab = 'details';
   } else {
     const { data, error } = await sb.from('challenges').select('*').eq('id', id).maybeSingle();
@@ -99,6 +99,9 @@ async function detailsTab(body, c) {
   <div class="card"><div class="fgrid" style="grid-template-columns:80px 1fr 1fr">
     <div><label>Emoji</label>${emojiField('emoji', c.emoji)}</div>
     <div style="grid-column:span 2"><label>Title</label><input name="title" required value="${esc(c.title)}" placeholder="January Loop-a-thon"></div></div>
+  <div class="field" style="margin-top:14px"><label>Theme</label><div class="row"><select name="theme" id="theme" style="max-width:260px">${['Classic', 'Holidays', 'Seasons', 'Vibes'].map((g) => `<optgroup label="${g}">${Object.entries(THEMES).filter(([, t]) => t.group === g).map(([k, t]) => `<option value="${k}" ${(c.theme || 'taco') === k ? 'selected' : ''}>${t.emoji} ${esc(t.label)}</option>`).join('')}</optgroup>`).join('')}</select>
+    <button type="button" class="btn ghost sm" id="themefill">Use this theme's emoji, title and tagline</button></div>
+    <div id="themeprev" class="small muted" style="margin-top:8px"></div></div>
   <div class="field" style="margin-top:14px"><label>Tagline</label><input name="tagline" value="${esc(c.tagline)}" placeholder="How many loops can you stack in 31 days?"></div>
   <div class="fgrid"><div><label>Start date</label><input type="date" name="start_date" required value="${c.start_date}"></div>
     <div><label>End date</label><input type="date" name="end_date" required value="${c.end_date}"></div>
@@ -131,6 +134,16 @@ async function detailsTab(body, c) {
   <div class="row between"><div>${c.id !== 'new' ? '<button type="button" class="btn danger" id="delc">Delete challenge</button>' : ''}</div><button class="btn">${c.id === 'new' ? 'Create challenge' : 'Save changes'}</button></div></form>`;
 
   const linksEl = body.querySelector('#links');
+  const paintTheme = () => { const t = THEMES[body.querySelector('#theme').value] || THEMES.taco;
+    body.querySelector('#themeprev').innerHTML = t.c1 ? `<span style="display:inline-flex;gap:6px;align-items:center">${[t.c1, t.c2, t.c3].map((x) => `<i style="width:22px;height:22px;border-radius:50%;background:${x};display:inline-block"></i>`).join('')}<span>${t.deco.join(' ')} Members will see this look on the challenge page and card.</span></span>` : 'The classic taco look.'; };
+  body.querySelector('#theme').addEventListener('change', paintTheme); paintTheme();
+  body.querySelector('#themefill').addEventListener('click', () => {
+    const t = THEMES[body.querySelector('#theme').value]; if (!t || !t.suggest) return toast('Pick a themed look first', 'err');
+    const ti = body.querySelector('[name=title]'), tg = body.querySelector('[name=tagline]');
+    if ((ti.value.trim() || tg.value.trim()) && !confirm('Replace the current title and tagline with the theme suggestions?')) return;
+    ti.value = t.suggest.title; tg.value = t.suggest.tagline;
+    const f = body.querySelector('.emojifield'); f.querySelector('input[type=hidden]').value = t.emoji; f.querySelector('.emoji-btn').textContent = t.emoji;
+  });
   const syncKind = () => { const pc = body.querySelector('#kind').value === 'punchcard'; body.querySelector('#punchbox').classList.toggle('hide', !pc); body.querySelector('#stdbox').classList.toggle('hide', pc); };
   body.querySelector('#kind').addEventListener('change', syncKind); syncKind();
   body.querySelectorAll('[data-slots]').forEach((b) => b.addEventListener('click', () => { body.querySelector('#slotcount').value = b.dataset.slots; }));
@@ -152,7 +165,7 @@ async function detailsTab(body, c) {
     const pc = f.kind === 'punchcard';
     if (pc && (Number(f.slot_count) < 2 || Number(f.slot_count) > 62)) return toast('A punch card needs between 2 and 62 days', 'err');
     const metric = pc ? (f.slot_unit === 'km' ? 'distance_km' : 'distance') : f.metric;
-    const row = { kind: pc ? 'punchcard' : 'standard', slot_count: pc ? Number(f.slot_count) : null, slot_mode: pc ? f.slot_mode : 'flexible',
+    const row = { theme: f.theme || 'taco', kind: pc ? 'punchcard' : 'standard', slot_count: pc ? Number(f.slot_count) : null, slot_mode: pc ? f.slot_mode : 'flexible',
       metric, goal: pc ? null : (f.goal ? Number(f.goal) : null), max_per_entry: pc ? 200 : (Number(f.max_per_entry) || METRICS[f.metric].max), title: f.title.trim(), tagline: f.tagline.trim(), emoji: f.emoji.trim() || '🌮', start_date: f.start_date, end_date: f.end_date, status: f.status,
       location: f.location.trim(), loop_distance: f.loop_distance.trim(), loop_elevation: f.loop_elevation.trim(), description: f.description, meetup_info: f.meetup_info, links };
     const q = c.id === 'new' ? sb.from('challenges').insert(row).select().single() : sb.from('challenges').update(row).eq('id', c.id).select().single();
