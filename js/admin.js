@@ -67,7 +67,7 @@ export async function adminChallenge(app, id, tab, alive) {
     const d = new Date(); const next = new Date(d.getFullYear() + (d.getMonth() === 11 ? 1 : 0), (d.getMonth() + 1) % 12, 1);
     const pad = (n) => String(n).padStart(2, '0'); const ymd = (x) => `${x.getFullYear()}-${pad(x.getMonth() + 1)}-${pad(x.getDate())}`;
     const end = new Date(next.getFullYear(), next.getMonth() + 1, 0);
-    c = { id: 'new', title: '', tagline: '', description: '', emoji: '🌮', status: 'draft', start_date: ymd(next), end_date: ymd(end), location: '', loop_distance: '', loop_elevation: '', meetup_info: '', links: [], metric: 'loops', goal: null, max_per_entry: 200, kind: 'standard', slot_count: 12, slot_mode: 'flexible', theme: 'taco' };
+    c = { id: 'new', title: '', tagline: '', description: '', emoji: '🌮', status: 'draft', start_date: ymd(next), end_date: ymd(end), location: '', loop_distance: '', loop_elevation: '', meetup_info: '', links: [], metric: 'loops', goal: null, max_per_entry: 200, kind: 'standard', slot_count: 12, slot_mode: 'flexible', theme: 'taco', one_per_day: true };
     tab = 'details';
   } else {
     const { data, error } = await sb.from('challenges').select('*').eq('id', id).maybeSingle();
@@ -115,6 +115,7 @@ async function detailsTab(body, c) {
       <div class="fgrid"><div><label>Days on the card</label><input name="slot_count" id="slotcount" type="number" min="2" max="62" value="${c.slot_count || 12}"></div>
         <div><label>Distance unit</label><select name="slot_unit"><option value="mi" ${c.metric !== 'distance_km' ? 'selected' : ''}>Miles</option><option value="km" ${c.metric === 'distance_km' ? 'selected' : ''}>Kilometers</option></select></div>
         <div><label>Mode</label><select name="slot_mode"><option value="flexible" ${c.slot_mode !== 'strict' ? 'selected' : ''}>Mix and match: any day can be punched on any date</option><option value="strict" ${c.slot_mode === 'strict' ? 'selected' : ''}>Strict: day N must be run on the Nth date</option></select></div></div>
+      <label class="check" style="margin-top:12px"><input type="checkbox" name="one_per_day" ${c.one_per_day !== false ? 'checked' : ''}> One punch per calendar day (several runs on the same date can only punch a single day)</label>
       <div class="row" style="margin-top:8px"><button type="button" class="btn ghost sm" data-slots="12">12 days (Twelve Days of Christmas)</button><button type="button" class="btn ghost sm" data-slots="30">30 days</button><button type="button" class="btn ghost sm" data-slots="31">31 days (a long month)</button></div>
       <p class="muted small" style="margin-top:8px">A run counts for a day if it is at least that far (day 12 needs 12 or more). Each day can be punched once. In strict mode, day 1 is the start date, day 2 is the next date, and so on, so set the start date to the first of the month (or Dec 14 for the Twelve Days ending Dec 25). In mix and match mode the dates do not matter, as long as the run is inside the challenge window.</p></div>
     <div class="fgrid" id="stdbox" style="margin-bottom:14px"><div><label>What are we counting?</label><select name="metric" id="metric">${Object.values(METRICS).map((m) => `<option value="${m.key}" ${c.metric === m.key ? 'selected' : ''}>${m.icon} ${m.label}</option>`).join('')}</select></div>
@@ -165,7 +166,7 @@ async function detailsTab(body, c) {
     const pc = f.kind === 'punchcard';
     if (pc && (Number(f.slot_count) < 2 || Number(f.slot_count) > 62)) return toast('A punch card needs between 2 and 62 days', 'err');
     const metric = pc ? (f.slot_unit === 'km' ? 'distance_km' : 'distance') : f.metric;
-    const row = { theme: f.theme || 'taco', kind: pc ? 'punchcard' : 'standard', slot_count: pc ? Number(f.slot_count) : null, slot_mode: pc ? f.slot_mode : 'flexible',
+    const row = { theme: f.theme || 'taco', kind: pc ? 'punchcard' : 'standard', slot_count: pc ? Number(f.slot_count) : null, slot_mode: pc ? f.slot_mode : 'flexible', one_per_day: pc ? !!f.one_per_day : true,
       metric, goal: pc ? null : (f.goal ? Number(f.goal) : null), max_per_entry: pc ? 200 : (Number(f.max_per_entry) || METRICS[f.metric].max), title: f.title.trim(), tagline: f.tagline.trim(), emoji: f.emoji.trim() || '🌮', start_date: f.start_date, end_date: f.end_date, status: f.status,
       location: f.location.trim(), loop_distance: f.loop_distance.trim(), loop_elevation: f.loop_elevation.trim(), description: f.description, meetup_info: f.meetup_info, links };
     const q = c.id === 'new' ? sb.from('challenges').insert(row).select().single() : sb.from('challenges').update(row).eq('id', c.id).select().single();

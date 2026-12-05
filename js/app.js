@@ -513,8 +513,8 @@ async function challengeView(id, my) {
 
   ${isPunch ? `<section class="section"><div class="card"><div class="row between" style="margin-bottom:6px"><h3>Your punch card</h3>
       <div class="stats"><div class="stat"><b style="color:var(--taco)">${punched.size}<span style="font-size:16px;color:var(--muted)"> / ${N}</span></b><span>Days punched</span></div>${myRank ? `<div class="stat"><b>${medal(myRank)}</b><span>Rank</span></div>` : ''}</div></div>
-    <p class="small muted" style="margin:0 0 14px">${strict ? `Strict card: day N is run on the Nth date, starting ${esc(fmtDate(c.start_date))}. Each run must be at least as far as its day number (${esc(mt.unit)}).`
-      : `Mix and match: pick any day on the card and punch it with a run of at least that distance, on any date in the challenge. For example, a 12 ${esc(mt.unit)} run can punch day 12 or any lower day.`}</p>
+    <p class="small muted" style="margin:0 0 14px">${strict ? `Strict card: day N is run on the Nth date, starting ${esc(fmtDate(c.start_date))}. Each run must be at least as far as its day number (${esc(mt.unit)}).${c.one_per_day ? ' One punch per calendar day.' : ''}`
+      : `Mix and match: pick any day on the card and punch it with a run of at least that distance, on any date in the challenge. For example, a 12 ${esc(mt.unit)} run can punch day 12 or any lower day.${c.one_per_day ? ' You can only punch one day per calendar date, no matter how many runs you do that day.' : ''}`}</p>
     <div class="punchgrid">${Array.from({ length: N }, (_, i) => i + 1).map((n) => { const l = punched.get(n), locked = !l && strict && dayKey(n) > today();
       return `<button type="button" class="punch ${l ? 'done' : ''} ${locked ? 'locked' : ''}" data-slot="${n}" title="${l ? 'Punched' : locked ? 'Opens ' + fmtDate(dayKey(n)) : 'Punch day ' + n}"><span class="pn">${n}</span><span class="pm">${l ? fmtN(l.loops) + ' ' + esc(mt.unit) : strict ? esc(fmtDate(dayKey(n))) : esc(mt.unit)}</span></button>`; }).join('')}</div>
     <div id="punchpane" style="margin-top:16px"></div>
@@ -591,6 +591,8 @@ async function challengeView(id, my) {
     pane.querySelector('#pf').addEventListener('submit', async (ev) => {
       ev.preventDefault(); const f = formObj(ev.target);
       if (f.strava_url && !isHttp(f.strava_url)) return toast('Strava link must start with http(s)://', 'err');
+      const same = c.one_per_day && logs.find((x) => x.slot && x.logged_on === f.logged_on);
+      if (same) return toast(`You already punched day ${same.slot} on ${fmtDate(f.logged_on)}. One punch per calendar day.`, 'err');
       const { error } = await sb.from('loop_logs').insert({ challenge_id: id, user_id: ctx.user.id, loops: Number(f.loops), logged_on: f.logged_on, note: f.note.trim(), strava_url: f.strava_url.trim(), slot: n });
       if (error) return toast(error.code === '23505' ? `Day ${n} is already punched` : error.message, 'err');
       toast(`Day ${n} punched! 🎟️🔥`); refresh();

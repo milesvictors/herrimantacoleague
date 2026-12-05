@@ -32,7 +32,7 @@ winners and announcement emails.
 - **News** – league-wide posts on the homepage, optionally emailed to all members.
 - **Club info** – Admin → Club info edits the *Why we run* story, Still I Run note, About and links.
 
-Migrations `001`–`017` in `supabase/migrations/`; functions `send-announcement`, `send-invites`, `club-mailer`, `admin-members` and `rsvp-confirm` in `supabase/functions/`.
+Migrations `001`–`018` in `supabase/migrations/`; functions `send-announcement`, `send-invites`, `club-mailer`, `admin-members` and `rsvp-confirm` in `supabase/functions/`.
 
 ## Using it
 
@@ -55,7 +55,7 @@ Every event card, event page and meetup has a **Share** button. Links look like 
 
 ## Punch-card challenges
 
-When creating a challenge, choose the **Punch card** style: a card of numbered days (12 for the Twelve Days of Christmas, 31 for a month, up to 62). A run punches a day if it is at least that many miles or km, and each day can be punched once. **Mix and match** lets members punch any day on any date in the challenge window. **Strict** requires day N to be run on the Nth date, counting from the start date. Punches are stored as normal log entries (with a `slot` number), so the Trail Log feed, kudos and stats keep working. The rules are enforced in the database by the `check_punch` trigger.
+When creating a challenge, choose the **Punch card** style: a card of numbered days (12 for the Twelve Days of Christmas, 31 for a month, up to 62). A run punches a day if it is at least that many miles or km, and each day can be punched once, and by default only one day can be punched per calendar date (a checkbox turns this off). **Mix and match** lets members punch any day on any date in the challenge window. **Strict** requires day N to be run on the Nth date, counting from the start date. Punches are stored as normal log entries (with a `slot` number), so the Trail Log feed, kudos and stats keep working. The rules are enforced in the database by the `check_punch` trigger.
 
 ## Challenge themes
 
