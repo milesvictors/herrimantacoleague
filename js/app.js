@@ -292,10 +292,20 @@ async function homeView(my) {
       <div class="row"><a class="btn" href="#/join">Join the club</a><a class="btn ghost" href="#/login">Sign in</a></div>
       <div class="partner-badge">🤝 Unofficially partnered with <b>Still I Run</b></div></div></div>`;
   } else {
-    const m = mineLive[0], o = open[0], ms0 = computeStats(myLogs, metricByCh);
+    const ms0 = computeStats(myLogs, metricByCh);
     const tot = Object.values(ms0).reduce((a, x) => a + x.total, 0);
-    const cta = m ? `<div class="spot"><div><div class="eyebrow">You're in</div><h3>${esc(m.emoji)} ${esc(m.title)}</h3><p class="muted small" style="margin:4px 0 0">${fmtAmt(myTotals[m.id] || 0, metricOf(m))} so far${m.goal ? ` of ${fmtAmt(m.goal, metricOf(m))}` : ''} · ends ${fmtDate(m.end_date)}</p></div><a class="btn" href="#/challenge/${m.id}">${phase(m) === 'active' ? 'Log progress →' : 'View →'}</a></div>`
-      : o ? `<div class="spot"><div><div class="eyebrow">${phase(o) === 'active' ? 'Live now' : 'Coming up'} · ${metricOf(o).icon} ${esc(metricOf(o).label)}</div><h3>${esc(o.emoji)} ${esc(o.title)}</h3><p class="muted small" style="margin:4px 0 0">${esc(o.tagline) || fmtRange(o.start_date, o.end_date)}</p></div><a class="btn" href="#/challenge/${o.id}">Join the challenge →</a></div>`
+    // spotlight the soonest challenges: live ones first, then upcoming by start date (up to 3)
+    const spots = list.filter((c) => ['active', 'upcoming'].includes(phase(c)))
+      .sort((a, b) => (phase(a) === 'active' ? 0 : 1) - (phase(b) === 'active' ? 0 : 1) || a.start_date.localeCompare(b.start_date) || a.end_date.localeCompare(b.end_date)).slice(0, 3);
+    const spot = (c) => {
+      const mt = metricOf(c), act = phase(c) === 'active', mine = joined.has(c.id), pc = c.kind === 'punchcard';
+      const sub = mine
+        ? `${act ? `${fmtAmt(myTotals[c.id] || 0, mt)} so far${c.goal ? ` of ${fmtAmt(c.goal, mt)}` : ''} · ends ${fmtDate(c.end_date)}` : `Starts ${fmtDate(c.start_date)} · ends ${fmtDate(c.end_date)}`}`
+        : (esc(c.tagline) || fmtRange(c.start_date, c.end_date));
+      return `<div class="spot" style="${themeVars(themeOf(c))}"><div><div class="eyebrow">${mine ? "You're in" : act ? 'Live now' : 'Coming up'} · ${act ? 'ends ' + fmtDate(c.end_date) : 'starts ' + fmtDate(c.start_date)}</div><h3>${esc(c.emoji)} ${esc(c.title)}</h3><p class="muted small" style="margin:4px 0 0">${sub}</p></div>
+        <a class="btn" href="#/challenge/${c.id}">${mine ? (act ? (pc ? 'Punch a day →' : 'Log progress →') : 'View →') : 'Join the challenge →'}</a></div>`;
+    };
+    const cta = spots.length ? `<div class="stack">${spots.map(spot).join('')}</div>`
       : `<div class="spot"><div><div class="eyebrow">Stay tuned</div><h3>Next challenge is brewing 🌮</h3><p class="muted small" style="margin:4px 0 0">You're registered. We'll email you when it drops. Hang out in Taco Talk until then.</p></div><a class="btn" href="#/chat">Open chat →</a></div>`;
     hero = `<div class="hero" style="padding-bottom:10px"><div class="eyebrow">Herriman Taco League</div>
       <h1 style="margin:8px 0 22px">Hey ${esc((ctx.profile?.display_name || 'runner').split(' ')[0])}, <span>let's run.</span></h1>${cta}
