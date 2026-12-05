@@ -196,7 +196,7 @@ function eventCardHtml(e, at) {
   const going = at.filter((a) => a.status === 'going'), maybe = at.filter((a) => a.status === 'interested');
   const mine = at.find((a) => a.user_id === ctx.user?.id)?.status || '';
   const deadline = e.registration_deadline && e.registration_deadline >= today() ? `Register by ${fmtDate(e.registration_deadline, { month: 'short', day: 'numeric' })}` : '';
-  return `<div class="card evcard"><div class="row between"><span class="emoji">${esc(e.emoji || cemoji)}</span><span class="pill upcoming">${cemoji} ${clabel}</span></div>
+  return `<div class="card evcard">${isHttp(e.image_url) ? `<img src="${esc(e.image_url)}" alt="" loading="lazy" style="width:calc(100% + 44px);margin:-22px -22px 16px;max-width:none;height:150px;object-fit:cover;border-radius:var(--r) var(--r) 0 0;display:block">` : ''}<div class="row between"><span class="emoji">${esc(e.emoji || cemoji)}</span><span class="pill upcoming">${cemoji} ${clabel}</span></div>
     <h3 style="margin:12px 0 4px"><a href="#/event/${e.id}" style="color:inherit;text-decoration:none">${esc(e.title)}</a></h3>
     <div class="muted small">📅 ${esc(fmtEventDates(e.starts_on, e.ends_on))}${e.time_note ? ' · ' + esc(e.time_note) : ''}</div>
     ${e.location ? `<div class="muted small">📍 ${esc(e.location)}</div>` : ''}
@@ -374,7 +374,7 @@ async function eventView(id, my) {
   const mine = at.find((a) => a.user_id === ctx.user?.id)?.status || '';
   const fact = (k, v) => v ? `<div class="stat"><b style="font-size:20px">${v}</b><span>${k}</span></div>` : '';
   app.innerHTML = `<a href="#/events" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← Events &amp; meetups</a>
-  <div class="cover"><div class="row" style="gap:14px"><span class="emoji" style="font-size:48px">${esc(e.emoji || cemoji)}</span><span class="pill upcoming">${cemoji} ${clabel}</span></div>
+  <div class="cover">${isHttp(e.image_url) ? `<img src="${esc(e.image_url)}" alt="" style="width:100%;max-height:340px;object-fit:cover;border-radius:16px;margin-bottom:18px">` : ''}<div class="row" style="gap:14px"><span class="emoji" style="font-size:48px">${esc(e.emoji || cemoji)}</span><span class="pill upcoming">${cemoji} ${clabel}</span></div>
     <h1 style="margin-top:12px">${esc(e.title)}</h1>
     <div class="stats" style="margin-top:22px">${fact('When', esc(fmtEventDates(e.starts_on, e.ends_on)))}${fact('Time', esc(e.time_note))}${fact('Where', esc(e.location))}${fact('Distances', esc(e.distances))}${fact('Cost', esc(e.cost))}${fact('Register by', e.registration_deadline ? esc(fmtDate(e.registration_deadline, { month: 'short', day: 'numeric', year: 'numeric' })) : '')}</div>
     <div class="row" style="margin-top:22px">

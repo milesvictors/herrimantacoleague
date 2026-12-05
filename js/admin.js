@@ -329,7 +329,7 @@ export async function adminEvents(app, alive) {
   const [ev, at] = await Promise.all([sb.from('events').select('*').order('starts_on', { ascending: false }), sb.from('event_attendees').select('event_id,status')]);
   if (!alive()) return; if (ev.error) throw ev.error;
   const cnt = {}; (at.data || []).forEach((a) => { (cnt[a.event_id] ||= { going: 0, interested: 0 })[a.status]++; });
-  let editing = null; const t = today();
+  let editing = null, blob = null; const t = today();
   const isUp = (x) => (x.ends_on || x.starts_on) >= t;
   ev.data = [...ev.data.filter(isUp).sort((a, b) => a.starts_on.localeCompare(b.starts_on)), ...ev.data.filter((x) => !isUp(x)).sort((a, b) => b.starts_on.localeCompare(a.starts_on))];
   const draw = () => {
@@ -347,12 +347,17 @@ export async function adminEvents(app, alive) {
       <div class="card"><div class="fgrid"><div><label>Registration link</label><input type="url" name="registration_url" value="${esc(e.registration_url)}"></div><div><label>Register by</label><input type="date" name="registration_deadline" value="${e.registration_deadline || ''}"></div>
         <div><label>Website</label><input type="url" name="website_url" value="${esc(e.website_url)}"></div><div><label>Map link</label><input type="url" name="map_url" value="${esc(e.map_url)}"></div></div>
         <div class="field" style="margin-top:14px"><label>Details</label><textarea name="description" style="min-height:140px" placeholder="What it is, who it's for, carpool plans, packing list…">${esc(e.description)}</textarea></div></div>
+      <div class="card"><h3 style="margin-bottom:6px">Event photo</h3><p class="muted small">Shows on the event page and in the preview when someone shares the link. A wide landscape photo works best.</p>
+        <div class="row" style="gap:14px;flex-wrap:nowrap;align-items:center">${isHttp(e.image_url) ? `<img id="evprev" src="${esc(e.image_url)}" alt="" style="width:120px;height:68px;object-fit:cover;border-radius:10px">` : '<img id="evprev" alt="" hidden style="width:120px;height:68px;object-fit:cover;border-radius:10px">'}
+        <label class="btn ghost sm" style="cursor:pointer">📷 ${isHttp(e.image_url) ? 'Change photo' : 'Add photo'}<input id="evphoto" type="file" accept="image/*" hidden></label></div></div>
       <div class="card"><h3 style="margin-bottom:6px">Routes &amp; links</h3><p class="muted small">Strava route links can be embedded on the event page.</p><div id="links">${(e.links || []).map(linkRow).join('')}</div><button type="button" class="btn ghost sm" id="addlink">+ Add link</button></div>
       <div class="row between"><label class="check" style="margin:0"><input type="checkbox" name="published" ${e.published !== false ? 'checked' : ''}> Published (visible to everyone)</label>
         <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add event'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel editing</button>' : ''}</div></div></form></section>
     <section><h3 style="margin-bottom:12px">All events</h3>${ev.data.length ? ev.data.map((x) => { const n = cnt[x.id] || { going: 0, interested: 0 }, up = (x.ends_on || x.starts_on) >= t; return `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.emoji)} ${esc(x.title)}</b><span class="pill ${up ? 'active' : ''}">${x.published ? (up ? 'Upcoming' : 'Past') : 'Draft'}</span></div>
       <div class="small muted" style="margin:4px 0">${esc(fmtEventDates(x.starts_on, x.ends_on))}${x.location ? ' · ' + esc(x.location) : ''}</div><div class="small muted">${n.going} going · ${n.interested} interested</div>
       <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><a class="btn ghost sm" href="#/event/${x.id}">View ↗</a><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No events yet.</div>'}</section></div>`;
+    blob = null;
+    app.querySelector('#evphoto').onchange = async (ev3) => { const f = ev3.target.files[0]; if (!f) return; try { blob = await fitPhoto(f, 1280); const im = app.querySelector('#evprev'); im.src = URL.createObjectURL(blob); im.hidden = false; } catch (er) { toast(er.message, 'err'); } };
     const linksEl = app.querySelector('#links');
     app.querySelector('#addlink').onclick = () => linksEl.insertAdjacentHTML('beforeend', linkRow());
     linksEl.addEventListener('click', (ev2) => { if (ev2.target.closest('.l-del')) ev2.target.closest('.linkrow').remove(); });
@@ -369,7 +374,9 @@ export async function adminEvents(app, alive) {
       if (urls.some((k) => f[k] && !isHttp(f[k]))) return toast('Links must start with http(s)://', 'err');
       const links = [...linksEl.querySelectorAll('.linkrow')].map((r) => ({ label: r.querySelector('.l-label').value.trim(), url: r.querySelector('.l-url').value.trim(), embed: r.querySelector('.l-embed').checked })).filter((l) => l.url);
       if (links.some((l) => !isHttp(l.url))) return toast('Links must start with http(s)://', 'err');
-      const row = { title: f.title.trim(), category: f.category, emoji: f.emoji.trim() || (EVENT_CATS[f.category] || EVENT_CATS.other)[0], starts_on: f.starts_on, ends_on: f.ends_on || null,
+      let image_url = editing?.image_url || '';
+      if (blob) { const path = `${Date.now()}.jpg`; const up = await sb.storage.from('event-photos').upload(path, blob, { contentType: 'image/jpeg' }); if (up.error) return toast(up.error.message, 'err'); image_url = sb.storage.from('event-photos').getPublicUrl(path).data.publicUrl; }
+      const row = { image_url, title: f.title.trim(), category: f.category, emoji: f.emoji.trim() || (EVENT_CATS[f.category] || EVENT_CATS.other)[0], starts_on: f.starts_on, ends_on: f.ends_on || null,
         time_note: f.time_note.trim(), location: f.location.trim(), distances: f.distances.trim(), cost: f.cost.trim(), registration_url: f.registration_url.trim(), registration_deadline: f.registration_deadline || null,
         website_url: f.website_url.trim(), map_url: f.map_url.trim(), description: f.description, links, published: !!f.published };
       const { error: er } = editing ? await sb.from('events').update(row).eq('id', editing.id) : await sb.from('events').insert(row);
