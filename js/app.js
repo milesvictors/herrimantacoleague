@@ -102,7 +102,9 @@ async function applyPendingRsvp(kind, id, date = '') {
   let error;
   if (kind === 'meetup') { ({ error } = await sb.from('rsvps').insert({ meetup_id: id, occurs_on: p.date || date, user_id: ctx.user.id })); if (error?.code === '23505') error = null; }
   else ({ error } = await sb.from('event_attendees').upsert({ event_id: id, user_id: ctx.user.id, status: 'going' }, { onConflict: 'event_id,user_id' }));
-  if (error) toast(error.message, 'err'); else toast("You're in! See you there 🌮");
+  if (error) { toast(error.message, 'err'); return; }
+  toast("You're in! Check your email for details 🌮");
+  sb.functions.invoke('rsvp-confirm', { body: { kind, id, date: p.date || date } }).catch(() => {});
 }
 
 /* ---------------- auth ---------------- */
