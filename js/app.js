@@ -178,7 +178,7 @@ function meetupHtml(o, rs) {
   const m = o.m, d = o.start, n = rs.names.length, rec = recurrenceLabel(m);
   const ics = eventIcs({ id: m.id + o.date, title: m.title, description: m.description, location: m.location, starts_at: d.toISOString(), duration_min: m.duration_min });
   return `<div class="event"><div class="cal"><b>${d.getDate()}</b><span>${esc(d.toLocaleDateString(undefined, { month: 'short' }))}</span></div>
-    <div class="ev-body"><h3>${esc(m.title)}</h3>
+    <div class="ev-body">${isHttp(m.image_url) ? `<img src="${esc(m.image_url)}" alt="" loading="lazy" style="width:100%;max-height:200px;object-fit:cover;border-radius:12px;margin-bottom:10px">` : ''}<h3>${esc(m.title)}</h3>
     <div class="muted small">${esc(fmtDT(d.toISOString()))}${m.location ? ' · 📍 ' + esc(m.location) : ''}</div>
     ${rec ? `<div class="small" style="margin-top:4px"><span class="pill">🔁 ${esc(rec)}</span></div>` : ''}
     ${m.description ? `<div class="rich small" style="margin-top:6px">${richText(m.description)}</div>` : ''}
@@ -402,7 +402,7 @@ async function meetupView(id, date, my) {
   const first = occs.find((o) => o.date === date) || occs[0];
   const rest = occs.filter((o) => o !== first).slice(0, 4);
   app.innerHTML = `<a href="#/events" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← Events &amp; meetups</a>
-  <div class="cover"><div class="eyebrow">Group run / meetup</div><h1 style="margin-top:8px">${esc(m.title)}</h1>
+  <div class="cover">${isHttp(m.image_url) ? `<img src="${esc(m.image_url)}" alt="" style="width:100%;max-height:340px;object-fit:cover;border-radius:16px;margin-bottom:18px">` : ''}<div class="eyebrow">Group run / meetup</div><h1 style="margin-top:8px">${esc(m.title)}</h1>
     <p class="muted" style="margin-top:8px">${esc(recurrenceLabel(m) || 'One-time meetup')}${m.location ? ' · 📍 ' + esc(m.location) : ''}</p>
     ${!authed ? `<div class="card" style="margin-top:18px"><b>New here?</b> Create a free account to RSVP and join the Herriman Taco League. ${first ? signupBtn('meetup', m.id, first.date, 'sm') : ''} ${first ? signinNote('meetup', m.id, first.date) : ''}</div>` : ''}</div>
   <section class="section">${first ? `<h2 style="margin-bottom:14px">${date && first.date === date ? 'This run' : 'Next run'}</h2><div class="stack">${meetupHtml(first, rsOf(first))}</div>`

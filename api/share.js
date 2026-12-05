@@ -31,7 +31,7 @@ module.exports = async (req, res) => {
         const d = new Date(m.starts_at);
         const when = fmt(d, { weekday: 'short', month: 'short', day: 'numeric' }) + ' at ' + fmt(d, { hour: 'numeric', minute: '2-digit' });
         title = m.title; desc = [m.recurrence && m.recurrence !== 'none' ? 'Recurring group run' : when, m.location, 'Sign up free and RSVP with the Herriman Taco League.'].filter(Boolean).join(' · ');
-        hash = `#/meetup/${id}${DAY.test(date || '') ? '/' + date : ''}`;
+        hash = `#/meetup/${id}${DAY.test(date || '') ? '/' + date : ''}`; if (/^https:\/\//.test(m.image_url || '')) image = m.image_url;
       }
     }
   } catch (e) { /* fall back to the generic card */ }

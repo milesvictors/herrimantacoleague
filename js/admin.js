@@ -268,7 +268,7 @@ export async function adminMeetups(app, alive) {
   if (!alive()) return; if (error) throw error;
   const rs = await sb.from('rsvps').select('meetup_id');
   const counts = {}; (rs.data || []).forEach((r) => { counts[r.meetup_id] = (counts[r.meetup_id] || 0) + 1; });
-  const now = Date.now(); let editing = null, cancelled = [];
+  const now = Date.now(); let editing = null, cancelled = [], blob = null;
   const nextOcc = (m) => occurrences(m, new Date(now - 3 * 3600e3), new Date(now + 400 * 86400e3), 1)[0];
   const draw = () => {
     const e = editing || { title: '', description: '', starts_at: '', location: '', map_url: '', recurrence: 'none', recurrence_until: '', duration_min: 120 };
@@ -284,6 +284,9 @@ export async function adminMeetups(app, alive) {
       <div><label>Length (minutes)</label><input type="number" name="duration_min" min="15" step="15" value="${e.duration_min || 120}"></div></div>
       <div class="field" style="margin-top:14px"><label>Map or Strava route link (optional)</label><input name="map_url" type="url" value="${esc(e.map_url)}" placeholder="https://www.strava.com/routes/…"></div>
       <div class="field"><label>Details</label><textarea name="description" placeholder="Pace, distance, what to bring, where we eat after…">${esc(e.description)}</textarea></div>
+      <div class="field"><label>Photo (optional, shows on the meetup page and in shared-link previews)</label>
+        <div class="row" style="gap:14px;flex-wrap:nowrap;align-items:center">${isHttp(e.image_url) ? `<img id="mtprev" src="${esc(e.image_url)}" alt="" style="width:120px;height:68px;object-fit:cover;border-radius:10px">` : '<img id="mtprev" alt="" hidden style="width:120px;height:68px;object-fit:cover;border-radius:10px">'}
+        <label class="btn ghost sm" style="cursor:pointer">📷 ${isHttp(e.image_url) ? 'Change photo' : 'Add photo'}<input id="mtphoto" type="file" accept="image/*" hidden></label></div></div>
       ${editing && e.recurrence !== 'none' ? `<div class="field"><label>Upcoming dates (tap to cancel or restore one)</label><div class="row" id="occs"></div><div class="small muted" style="margin-top:6px">Cancelled dates are hidden from members and their RSVPs.</div></div>` : ''}
       <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add meetup'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel editing</button>' : ''}</div></form></section>
     <section><h3 style="margin-bottom:12px">All meetups</h3>${data.length ? data.map((x) => { const n = nextOcc(x), rec = recurrenceLabel(x); return `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.title)}</b><span class="pill ${n ? 'active' : ''}">${n ? (rec ? 'Repeating' : 'Upcoming') : 'Past'}</span></div>
@@ -291,6 +294,8 @@ export async function adminMeetups(app, alive) {
       <div class="small muted">${counts[x.id] || 0} RSVPs total</div>
       <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No meetups yet.</div>'}</section></div>`;
 
+    blob = null;
+    app.querySelector('#mtphoto').onchange = async (ev3) => { const f = ev3.target.files[0]; if (!f) return; try { blob = await fitPhoto(f, 1280); const im = app.querySelector('#mtprev'); im.src = URL.createObjectURL(blob); im.hidden = false; } catch (er) { toast(er.message, 'err'); } };
     const recSel = app.querySelector('#rec');
     recSel.addEventListener('change', () => app.querySelector('#untilbox').classList.toggle('hide', recSel.value === 'none'));
     app.querySelector('#cancel')?.addEventListener('click', () => { editing = null; draw(); });
@@ -314,7 +319,9 @@ export async function adminMeetups(app, alive) {
       if (f.map_url && !isHttp(f.map_url)) return toast('Link must start with http(s)://', 'err');
       const start = new Date(f.starts_at);
       if (f.recurrence !== 'none' && f.recurrence_until && f.recurrence_until < f.starts_at.slice(0, 10)) return toast('"Repeat until" must be after the first date', 'err');
-      const row = { title: f.title.trim(), starts_at: start.toISOString(), location: f.location.trim(), map_url: f.map_url.trim(), description: f.description,
+      let image_url = editing?.image_url || '';
+      if (blob) { const path = `m-${Date.now()}.jpg`; const up = await sb.storage.from('event-photos').upload(path, blob, { contentType: 'image/jpeg' }); if (up.error) return toast(up.error.message, 'err'); image_url = sb.storage.from('event-photos').getPublicUrl(path).data.publicUrl; }
+      const row = { image_url, title: f.title.trim(), starts_at: start.toISOString(), location: f.location.trim(), map_url: f.map_url.trim(), description: f.description,
         recurrence: f.recurrence, recurrence_until: f.recurrence !== 'none' && f.recurrence_until ? f.recurrence_until : null, duration_min: Number(f.duration_min) || 120,
         cancelled_dates: f.recurrence === 'none' ? [] : cancelled };
       const { error: er } = editing ? await sb.from('meetups').update(row).eq('id', editing.id) : await sb.from('meetups').insert(row);
