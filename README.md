@@ -48,3 +48,7 @@ Migrations `001`–`013` in `supabase/migrations/`; functions `send-announcement
 ```bash
 python3 -m http.server 8000   # then open http://localhost:8000
 ```
+
+## Sharing events and meetups
+
+Every event card, event page and meetup has a **Share** button. Links look like `https://tacoleague.milesvictors.com/s/event/ID` or `/s/meetup/ID/DATE`. They are served by `api/share.js` (a Vercel function, routed in `vercel.json`), which gives chat apps and social sites a preview card and then sends people to the site. A visitor who is not a member taps **Sign up to RSVP**, creates an account (the email confirmation can open in any browser), accepts the terms, and lands back on the event with their RSVP already recorded.

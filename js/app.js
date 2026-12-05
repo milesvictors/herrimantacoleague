@@ -65,6 +65,7 @@ async function route() {
     if (a === 'log') { if (!ctx.user) return needLogin(); loading(); return await logView(my); }
     if (a === 'events') { loading(); return await eventsView(my); }
     if (a === 'event' && b) { loading(); return await eventView(b, my); }
+    if (a === 'meetup' && b) { loading(); return await meetupView(b, c, my); }
     if (a === 'members') { if (!ctx.user) return needLogin(); loading(); return await membersView(my); }
     if (a === 'member' && b) { if (!ctx.user) return needLogin(); loading(); return await memberView(b, my); }
     if (a === 'chat') { if (!ctx.user) return needLogin(); loading(); return await chatView(my); }
@@ -82,7 +83,27 @@ async function route() {
     loading(); await homeView(my);
   } catch (e) { fail(e); }
 }
-function needLogin() { sessionStorage.setItem('next', location.hash); location.hash = '#/login'; }
+/* deep link + pending RSVP survive sign-up, even when the confirmation email opens in another tab */
+const stash = {
+  set(k, v) { try { localStorage.setItem('taco_' + k, JSON.stringify({ v, t: Date.now() })); } catch {} },
+  get(k) { try { const o = JSON.parse(localStorage.getItem('taco_' + k)); return o && Date.now() - o.t < 7 * 864e5 ? o.v : null; } catch { return null; } },
+  del(k) { try { localStorage.removeItem('taco_' + k); } catch {} },
+};
+function needLogin() { stash.set('next', location.hash); location.hash = '#/login'; }
+const SHARE_BASE = 'https://tacoleague.milesvictors.com';
+const shareBtn = (path, title, cls = 'ghost sm') => `<button class="btn ${cls}" data-share="${esc(path)}" data-title="${esc(title)}">🔗 Share</button>`;
+const signupBtn = (kind, id, date = '', cls = 'sm') => `<button class="btn ${cls}" data-signup="${kind}|${id}|${date}">Sign up to RSVP</button>`;
+const signinNote = (kind, id, date = '') => `<span class="small muted">Already a member? <a href="#" data-signup="${kind}|${id}|${date}" data-mode="in">Sign in</a></span>`;
+/* after signing up or in, apply the RSVP the visitor asked for before they had an account */
+async function applyPendingRsvp(kind, id, date = '') {
+  const p = stash.get('rsvp');
+  if (!p || !ctx.user || p.kind !== kind || p.id !== id) return;
+  stash.del('rsvp');
+  let error;
+  if (kind === 'meetup') { ({ error } = await sb.from('rsvps').insert({ meetup_id: id, occurs_on: p.date || date, user_id: ctx.user.id })); if (error?.code === '23505') error = null; }
+  else ({ error } = await sb.from('event_attendees').upsert({ event_id: id, user_id: ctx.user.id, status: 'going' }, { onConflict: 'event_id,user_id' }));
+  if (error) toast(error.message, 'err'); else toast("You're in! See you there 🌮");
+}
 
 /* ---------------- auth ---------------- */
 function authView(mode = 'in') {
@@ -160,9 +181,10 @@ function meetupHtml(o, rs) {
     ${rec ? `<div class="small" style="margin-top:4px"><span class="pill">🔁 ${esc(rec)}</span></div>` : ''}
     ${m.description ? `<div class="rich small" style="margin-top:6px">${richText(m.description)}</div>` : ''}
     <div class="row" style="margin-top:10px">
-      ${ctx.user ? `<button class="btn sm ${rs.going ? 'lime' : ''}" data-rsvp="${m.id}" data-date="${o.date}" data-going="${rs.going ? 1 : 0}">${rs.going ? "✓ You're in" : "I'm in"}</button>` : '<a class="btn sm" href="#/join">Join to RSVP</a>'}
+      ${ctx.user ? `<button class="btn sm ${rs.going ? 'lime' : ''}" data-rsvp="${m.id}" data-date="${o.date}" data-going="${rs.going ? 1 : 0}">${rs.going ? "✓ You're in" : "I'm in"}</button>` : signupBtn('meetup', m.id, o.date)}
       ${isHttp(m.map_url) ? `<a class="btn ghost sm" href="${esc(m.map_url)}" target="_blank" rel="noopener noreferrer">Map / route ↗</a>` : ''}
       <a class="btn ghost sm" href="${ics}" download="taco-run.ics">+ Calendar</a>
+      ${shareBtn('/s/meetup/' + m.id + '/' + o.date, m.title)}
       ${n ? `<span class="small muted">${n} going: ${esc(rs.names.slice(0, 6).join(', '))}${n > 6 ? '…' : ''}</span>` : ''}</div></div></div>`;
 }
 
@@ -181,8 +203,8 @@ function eventCardHtml(e, at) {
     ${deadline ? `<div class="small" style="color:var(--taco2);margin-top:4px">⏳ ${esc(deadline)}</div>` : ''}
     <div class="row" style="margin-top:14px">
       ${ctx.user ? `<button class="btn sm ${mine === 'going' ? 'lime' : ''}" data-att="${e.id}" data-status="going" data-cur="${mine}">${mine === 'going' ? "✓ I'm going" : "I'm going"}</button>
-        <button class="btn ghost sm ${mine === 'interested' ? 'on' : ''}" data-att="${e.id}" data-status="interested" data-cur="${mine}">${mine === 'interested' ? '★ Interested' : '☆ Interested'}</button>` : '<a class="btn sm" href="#/join">Join to RSVP</a>'}
-      <a class="btn ghost sm" href="#/event/${e.id}">Details →</a></div>
+        <button class="btn ghost sm ${mine === 'interested' ? 'on' : ''}" data-att="${e.id}" data-status="interested" data-cur="${mine}">${mine === 'interested' ? '★ Interested' : '☆ Interested'}</button>` : signupBtn('event', e.id)}
+      <a class="btn ghost sm" href="#/event/${e.id}">Details →</a>${shareBtn('/s/event/' + e.id, e.title)}</div>
     ${going.length || maybe.length ? `<div class="small muted" style="margin-top:10px">${going.length ? `${going.length} going: ${esc(going.slice(0, 5).map((a) => a.display_name).join(', '))}${going.length > 5 ? '…' : ''}` : ''}${going.length && maybe.length ? ' · ' : ''}${maybe.length ? `${maybe.length} interested` : ''}</div>` : ''}</div>`;
 }
 
@@ -341,6 +363,7 @@ async function eventsView(my) {
 
 async function eventView(id, my) {
   const authed = !!ctx.user;
+  await applyPendingRsvp('event', id);
   const [ev, att] = await Promise.all([sb.from('events').select('*').eq('id', id).maybeSingle(), authed ? sb.rpc('get_event_attendees') : { data: [] }]);
   if (my !== tok) return; if (ev.error) throw ev.error;
   const e = ev.data; if (!e) { app.innerHTML = '<div class="empty">Event not found.</div>'; return; }
@@ -353,7 +376,8 @@ async function eventView(id, my) {
     <h1 style="margin-top:12px">${esc(e.title)}</h1>
     <div class="stats" style="margin-top:22px">${fact('When', esc(fmtEventDates(e.starts_on, e.ends_on)))}${fact('Time', esc(e.time_note))}${fact('Where', esc(e.location))}${fact('Distances', esc(e.distances))}${fact('Cost', esc(e.cost))}${fact('Register by', e.registration_deadline ? esc(fmtDate(e.registration_deadline, { month: 'short', day: 'numeric', year: 'numeric' })) : '')}</div>
     <div class="row" style="margin-top:22px">
-      ${authed ? `<button class="btn ${mine === 'going' ? 'lime' : ''}" data-att="${e.id}" data-status="going" data-cur="${mine}">${mine === 'going' ? "✓ I'm going" : "I'm going"}</button><button class="btn ghost" data-att="${e.id}" data-status="interested" data-cur="${mine}">${mine === 'interested' ? '★ Interested' : '☆ Interested'}</button>` : '<a class="btn" href="#/join">Join to RSVP</a>'}
+      ${authed ? `<button class="btn ${mine === 'going' ? 'lime' : ''}" data-att="${e.id}" data-status="going" data-cur="${mine}">${mine === 'going' ? "✓ I'm going" : "I'm going"}</button><button class="btn ghost" data-att="${e.id}" data-status="interested" data-cur="${mine}">${mine === 'interested' ? '★ Interested' : '☆ Interested'}</button>` : signupBtn('event', e.id, '', '') + signinNote('event', e.id)}
+      ${shareBtn('/s/event/' + e.id, e.title, 'ghost')}
       ${isHttp(e.registration_url) ? `<a class="btn" href="${esc(e.registration_url)}" target="_blank" rel="noopener noreferrer">Register ↗</a>` : ''}
       ${isHttp(e.website_url) ? `<a class="btn ghost" href="${esc(e.website_url)}" target="_blank" rel="noopener noreferrer">Website ↗</a>` : ''}
       ${isHttp(e.map_url) ? `<a class="btn ghost" href="${esc(e.map_url)}" target="_blank" rel="noopener noreferrer">Map ↗</a>` : ''}
@@ -362,6 +386,27 @@ async function eventView(id, my) {
     <section><h2 style="margin-bottom:14px">About</h2><div class="card rich">${e.description ? richText(e.description) : '<p class="muted">Details coming soon.</p>'}${linksBlock(e) ? `<h4>Routes &amp; links</h4>${linksBlock(e)}` : ''}</div></section>
     <section><h2 style="margin-bottom:14px">Who's in</h2><div class="card">${authed ? `<div class="small muted" style="margin-bottom:8px">${going.length} going · ${maybe.length} interested</div>${going.map((a) => `<div class="mini">🏁 <b>${esc(a.display_name)}</b></div>`).join('')}${maybe.map((a) => `<div class="mini">⭐ ${esc(a.display_name)} <span class="muted small">interested</span></div>`).join('') || ''}${at.length ? '' : '<p class="muted">Nobody yet. Be the first!</p>'}` : '<p class="muted">Join the club to see who is going.</p>'}</div></section></div>`;
   mountStrava(app); bindRsvp();
+}
+
+/* a single meetup, shareable with people who are not members yet */
+async function meetupView(id, date, my) {
+  const authed = !!ctx.user;
+  if (authed) await applyPendingRsvp('meetup', id, date);
+  const [mr, rsv] = await Promise.all([sb.from('meetups').select('*').eq('id', id).maybeSingle(), authed ? sb.rpc('get_meetup_rsvps') : { data: [] }]);
+  if (my !== tok) return; if (mr.error) throw mr.error;
+  const m = mr.data; if (!m) { app.innerHTML = '<div class="empty">Meetup not found.</div>'; return; }
+  const { rsOf } = rsvpMaps(rsv.data, []);
+  const occs = occurrences(m, new Date(Date.now() - 3 * 3600e3), new Date(Date.now() + 120 * 86400e3)).slice(0, 8);
+  const first = occs.find((o) => o.date === date) || occs[0];
+  const rest = occs.filter((o) => o !== first).slice(0, 4);
+  app.innerHTML = `<a href="#/events" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← Events &amp; meetups</a>
+  <div class="cover"><div class="eyebrow">Group run / meetup</div><h1 style="margin-top:8px">${esc(m.title)}</h1>
+    <p class="muted" style="margin-top:8px">${esc(recurrenceLabel(m) || 'One-time meetup')}${m.location ? ' · 📍 ' + esc(m.location) : ''}</p>
+    ${!authed ? `<div class="card" style="margin-top:18px"><b>New here?</b> Create a free account to RSVP and join the Herriman Taco League. ${first ? signupBtn('meetup', m.id, first.date, 'sm') : ''} ${first ? signinNote('meetup', m.id, first.date) : ''}</div>` : ''}</div>
+  <section class="section">${first ? `<h2 style="margin-bottom:14px">${date && first.date === date ? 'This run' : 'Next run'}</h2><div class="stack">${meetupHtml(first, rsOf(first))}</div>`
+    : '<div class="empty">No upcoming dates for this meetup right now.</div>'}</section>
+  ${rest.length ? `<section class="section"><h2 style="margin-bottom:14px">More dates</h2><div class="stack">${rest.map((o) => meetupHtml(o, rsOf(o))).join('')}</div></section>` : ''}`;
+  bindRsvp();
 }
 
 /* ---------------- group chat ---------------- */
@@ -492,7 +537,7 @@ async function challengeView(id, my) {
   mountStrava(app);
   document.getElementById('joinbar').addEventListener('click', async (e) => {
     const b = e.target.closest('[data-join]'); if (!b) return;
-    if (!ctx.user) { sessionStorage.setItem('next', location.hash); location.hash = '#/login'; return; }
+    if (!ctx.user) { stash.set('next', location.hash); location.hash = '#/login'; return; }
     b.disabled = true;
     const leave = b.dataset.join === 'leave';
     if (leave && !confirm('Leave this challenge? Your logged loops stay on record.')) { b.disabled = false; return; }
@@ -579,6 +624,23 @@ const fillInstall = () => { const el = document.getElementById('installslot'); i
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); ctx.installEvt = e; fillInstall(); });
 window.addEventListener('appinstalled', () => { ctx.installEvt = null; fillInstall(); toast('Installed! 🌮'); });
 document.addEventListener('click', async (e) => {
+  const sh = e.target.closest('[data-share]');
+  if (sh) {
+    const url = SHARE_BASE + sh.dataset.share, title = sh.dataset.title || 'Herriman Taco League';
+    if (navigator.share) { try { await navigator.share({ title, text: title + ' with the Herriman Taco League', url }); return; } catch (err) { if (err?.name === 'AbortError') return; } }
+    try { await navigator.clipboard.writeText(url); toast('Link copied. Send it to a friend 🌮'); } catch { window.prompt('Copy this link', url); }
+    return;
+  }
+  const su = e.target.closest('[data-signup]');
+  if (su) {
+    e.preventDefault();
+    const [kind, id, date] = su.dataset.signup.split('|');
+    stash.set('next', kind === 'meetup' ? `#/meetup/${id}${date ? '/' + date : ''}` : `#/event/${id}`);
+    stash.set('rsvp', { kind, id, date });
+    if (su.dataset.mode === 'in') sessionStorage.removeItem('signup'); else sessionStorage.setItem('signup', '1');
+    location.hash = '#/login';
+    return;
+  }
   if (e.target.closest('[data-install]') && ctx.installEvt) { ctx.installEvt.prompt(); await ctx.installEvt.userChoice; ctx.installEvt = null; fillInstall(); }
   if (e.target.closest('[data-hideinstall]')) { localStorage.setItem('hideInstall', '1'); fillInstall(); }
 });
@@ -695,7 +757,7 @@ function termsGate() {
     const { error } = await sb.rpc('accept_terms', { p_name: f.name.trim() });
     if (error) return toast(error.message, 'err');
     await setSession((await sb.auth.getSession()).data.session); toast('Thanks, welcome! 🌮');
-    if (location.hash === '#/' || !location.hash) route(); else location.hash = '#/';
+    route();
   });
 }
 
@@ -792,11 +854,13 @@ function setupView() {
 async function boot() {
   if (!configured) return setupView();
   await setSession((await sb.auth.getSession()).data.session);
+  /* email confirmation can complete the session before the listener below exists */
+  if (ctx.user) { const nx = stash.get('next'); if (nx) { stash.del('next'); location.hash = nx; } }
   sb.auth.onAuthStateChange((ev, s) => setTimeout(async () => {
     if (ev === 'PASSWORD_RECOVERY') { await setSession(s); location.hash = '#/reset'; return; }
     if ((s?.user?.id ?? null) !== (ctx.user?.id ?? null)) {
       await setSession(s);
-      if (s) { const nx = sessionStorage.getItem('next'); sessionStorage.removeItem('next'); location.hash = nx || '#/'; }
+      if (s) { const nx = stash.get('next'); stash.del('next'); location.hash = nx || '#/'; }
       route();
     }
   }, 0));

@@ -1,0 +1,6 @@
+{
+  "rewrites": [
+    { "source": "/s/:type/:id/:date", "destination": "/api/share?type=:type&id=:id&date=:date" },
+    { "source": "/s/:type/:id", "destination": "/api/share?type=:type&id=:id" }
+  ]
+}
