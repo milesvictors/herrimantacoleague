@@ -206,3 +206,12 @@ select option{background:#0e1510;color:var(--text)}
 .gb{padding:16px} .gb h3{font-size:19px} .gprice{font:800 22px var(--display);color:var(--taco)}
 .gmine{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .linkbtn{background:none;border:0;color:var(--taco);cursor:pointer;font:inherit;text-decoration:underline;padding:0 0 0 6px}
+
+/* ---- tables never spill out of their card ---- */
+.card:has(> table){overflow-x:auto}
+td{overflow-wrap:anywhere}
+td.num,td .pill,td.muted.small,td .btn{white-space:nowrap;overflow-wrap:normal}
+@media(max-width:640px){
+  th{padding:8px 6px} td{padding:9px 6px;font-size:14px}
+  td .btn.sm{padding:6px 10px}
+}
