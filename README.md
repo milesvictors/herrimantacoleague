@@ -32,7 +32,7 @@ winners and announcement emails.
 - **News** – league-wide posts on the homepage, optionally emailed to all members.
 - **Club info** – Admin → Club info edits the *Why we run* story, Still I Run note, About and links.
 
-Migrations `001`–`018` in `supabase/migrations/`; functions `send-announcement`, `send-invites`, `club-mailer`, `admin-members` and `rsvp-confirm` in `supabase/functions/`.
+Migrations `001`–`019` in `supabase/migrations/`; functions `send-announcement`, `send-invites`, `club-mailer`, `admin-members`, `rsvp-confirm` and `promote` in `supabase/functions/`.
 
 ## Using it
 
@@ -60,3 +60,7 @@ When creating a challenge, choose the **Punch card** style: a card of numbered d
 ## Challenge themes
 
 Each challenge can have a theme (holidays, seasons and vibes) chosen in Admin → challenge details. Themes recolor the challenge page, its punch card and its card on the home page. They are defined in `THEMES` in `js/lib.js`, so adding another is a few lines.
+
+## Announcing and sharing
+
+Challenges, events and meetups can all be shared with a link (`/s/challenge/ID`, `/s/event/ID`, `/s/meetup/ID/DATE`). A non-member who opens one signs up, accepts the terms, and lands back on the page with their join or RSVP applied. In Admin, the **✉️ Announce** button on a challenge, event or meetup opens a dialog that emails all members with announcement emails on, plus any extra addresses you add for people who are not members yet. It can send you a test first. The `promote` function does the sending and `promo_sends` records each send.

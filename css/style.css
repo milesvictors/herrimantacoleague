@@ -234,3 +234,7 @@ td.num,td .pill,td.muted.small,td .btn{white-space:nowrap;overflow-wrap:normal}
 .themedcover .deco{position:absolute;top:16px;right:20px;display:flex;align-items:flex-start;gap:10px;opacity:.75;pointer-events:none}
 .themedcard{border-color:color-mix(in srgb,var(--taco) 45%,var(--line));background:radial-gradient(420px 130px at 100% 0,var(--tglow),transparent),linear-gradient(180deg,var(--panel2),var(--panel))}
 @media(max-width:560px){.themedcover{padding:26px 18px 20px}.themedcover .deco{opacity:.35}}
+
+/* admin announce dialog */
+.modal{position:fixed;inset:0;background:rgba(5,8,6,.72);display:flex;align-items:flex-start;justify-content:center;padding:5vh 14px;overflow:auto;z-index:60}
+.modalbox{width:100%;max-width:560px}

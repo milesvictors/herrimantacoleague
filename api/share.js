@@ -25,6 +25,13 @@ module.exports = async (req, res) => {
         title = e.title; desc = [when, e.location, 'Sign up free and RSVP with the Herriman Taco League.'].filter(Boolean).join(' · ');
         hash = `#/event/${id}`; if (/^https:\/\//.test(e.image_url || '')) image = e.image_url;
       }
+    } else if (UUID.test(id || '') && type === 'challenge') {
+      const c = await row('challenges', id);
+      if (c && c.status !== 'draft') {
+        const a = fmt(new Date(c.start_date + 'T12:00:00Z'), { month: 'short', day: 'numeric' }), b = fmt(new Date(c.end_date + 'T12:00:00Z'), { month: 'short', day: 'numeric' });
+        title = c.title; desc = [`${a} to ${b}`, c.tagline, 'Join free with the Herriman Taco League.'].filter(Boolean).join(' · ');
+        hash = `#/challenge/${id}`;
+      }
     } else if (UUID.test(id || '') && type === 'meetup') {
       const m = await row('meetups', id);
       if (m) {

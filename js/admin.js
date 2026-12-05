@@ -7,6 +7,54 @@ const hqHead = (on, title) => `<div class="cover" style="padding-bottom:0"><div 
 
 const STATUS_HELP = { draft: 'Hidden from members', published: 'Visible; members can join & log (within the dates)', completed: 'Closed, read-only' };
 
+/* ===================== announce by email ===================== */
+const SITE = 'https://tacoleague.milesvictors.com';
+async function openAnnounce(kind, id) {
+  const table = { challenge: 'challenges', event: 'events', meetup: 'meetups' }[kind];
+  const [it, cnt, last] = await Promise.all([
+    sb.from(table).select('*').eq('id', id).maybeSingle(),
+    sb.from('profiles').select('id', { count: 'exact', head: true }).eq('email_opt_in', true).not('email', 'is', null),
+    sb.from('promo_sends').select('sent_at,sent_count,extra_count').eq('kind', kind).eq('item_id', id).order('sent_at', { ascending: false }).limit(1),
+  ]);
+  const x = it.data; if (!x) return toast('Could not load that item', 'err');
+  const date = kind === 'meetup' ? occurrences(x, new Date(Date.now() - 3 * 3600e3), new Date(Date.now() + 400 * 86400e3), 1)[0]?.date || '' : '';
+  const link = `${SITE}/s/${kind}/${id}${date ? '/' + date : ''}`, n = cnt.count ?? 0, prev = last.data?.[0];
+  const draft = (kind === 'challenge' && x.status === 'draft') || (kind === 'event' && x.published === false);
+  const noun = { challenge: 'challenge', event: 'event', meetup: 'meetup' }[kind];
+  const ov = document.createElement('div'); ov.className = 'modal';
+  ov.innerHTML = `<div class="modalbox card"><div class="row between"><h3>✉️ Announce this ${noun}</h3><button class="btn ghost sm" data-close>Close</button></div>
+    <p class="muted small" style="margin:6px 0 14px"><b>${esc(x.title)}</b>${date ? ' · next run ' + esc(fmtDate(date, { weekday: 'short', month: 'short', day: 'numeric' })) : ''}</p>
+    ${draft ? `<div class="err">This ${noun} is still a draft, so the link won't work for members yet. Publish it first, or send yourself a test.</div>` : ''}
+    <label>Share link (works for people who are not members yet)</label>
+    <div class="row" style="flex-wrap:nowrap"><input id="alink" readonly value="${esc(link)}"><button class="btn ghost sm" id="acopy" type="button">Copy</button></div>
+    <div class="field" style="margin-top:14px"><label class="check" style="margin:0"><input type="checkbox" id="amem" checked> Email all members with announcement emails on (${n})</label></div>
+    <div class="field"><label>Also invite people who are not members yet (optional)</label><textarea id="aextra" placeholder="friend@example.com, another@example.com" style="min-height:70px"></textarea>
+      <div class="small muted" style="margin-top:4px">One per line or separated by commas. They get a note with the link, and sign up before their RSVP is saved.</div></div>
+    <div class="field"><label>Your note (optional)</label><textarea id="amsg" maxlength="1000" placeholder="Add a personal line at the top of the email"></textarea></div>
+    ${prev ? `<div class="small muted" style="margin-bottom:10px">Last emailed ${esc(timeAgo(prev.sent_at))} to ${prev.sent_count} members${prev.extra_count ? ' and ' + prev.extra_count + ' others' : ''}.</div>` : ''}
+    <div class="row"><button class="btn ghost" id="atest" type="button">Send me a test</button><button class="btn" id="asend" type="button">Send announcement</button></div></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.addEventListener('click', (e) => { if (e.target === ov || e.target.closest('[data-close]')) close(); });
+  ov.querySelector('#acopy').onclick = async () => { try { await navigator.clipboard.writeText(link); toast('Link copied'); } catch { ov.querySelector('#alink').select(); } };
+  const call = async (test) => {
+    const members = ov.querySelector('#amem').checked, extra = ov.querySelector('#aextra').value.split(/[\s,;]+/).map((s) => s.trim()).filter(Boolean);
+    if (!test) {
+      if (!members && !extra.length) return toast('Pick who to send to', 'err');
+      if (!confirm(`Send this ${noun} announcement to ${members ? n + ' members' : ''}${members && extra.length ? ' and ' : ''}${extra.length ? extra.length + ' other address' + (extra.length === 1 ? '' : 'es') : ''}?`)) return;
+    }
+    const btns = ov.querySelectorAll('button'); btns.forEach((b) => (b.disabled = true));
+    const { data, error } = await sb.functions.invoke('promote', { body: { kind, id, date, message: ov.querySelector('#amsg').value.trim(), test, members, extra_emails: extra } });
+    btns.forEach((b) => (b.disabled = false));
+    if (error) { let m = error.message; try { m = (await error.context.json()).error || m; } catch {} return toast(m, 'err'); }
+    if (test) return toast('Test sent to your inbox ✓');
+    toast(`Sent to ${data.members} members${data.extra ? ' and ' + data.extra + ' others' : ''} ✓${data.already_members ? ` (${data.already_members} were already members)` : ''}`); close();
+  };
+  ov.querySelector('#atest').onclick = () => call(true);
+  ov.querySelector('#asend').onclick = () => call(false);
+}
+document.addEventListener('click', (e) => { const b = e.target.closest('[data-announce]'); if (b) { const [k, i] = b.dataset.announce.split('|'); openAnnounce(k, i); } });
+
 /* ===================== overview ===================== */
 export async function adminOverview(app, alive) {
   const [chs, parts, logs, members] = await Promise.all([
@@ -28,7 +76,7 @@ export async function adminOverview(app, alive) {
     document.getElementById('chList').innerHTML = list.length ? `<div class="card" style="padding:8px 14px"><table><thead><tr><th>Challenge</th><th>Dates</th><th>Status</th><th class="num">Runners</th><th class="num">Progress</th><th></th></tr></thead><tbody>
     ${list.map((c) => `<tr><td><b>${esc(c.emoji)} ${esc(c.title)}</b></td><td class="muted small">${fmtRange(c.start_date, c.end_date)}</td>
       <td><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span>${c.archived ? ' <span class="pill">Archived</span>' : ''}</td><td class="num">${pc[c.id] || 0}</td><td class="num">${fmtAmt(lc[c.id] || 0, metricOf(c))}</td>
-      <td class="num"><a class="btn ghost sm" href="#/admin/challenge/${c.id}">Manage</a> <button class="btn ghost sm" data-arch="${c.id}" data-to="${c.archived ? 0 : 1}">${c.archived ? 'Restore' : 'Archive'}</button></td></tr>`).join('')}</tbody></table></div>`
+      <td class="num"><a class="btn ghost sm" href="#/admin/challenge/${c.id}">Manage</a> <button class="btn ghost sm" data-announce="challenge|${c.id}">✉️ Announce</button> <button class="btn ghost sm" data-arch="${c.id}" data-to="${c.archived ? 0 : 1}">${c.archived ? 'Restore' : 'Archive'}</button></td></tr>`).join('')}</tbody></table></div>`
       : '<div class="empty">No challenges match this filter.</div>';
   };
 
@@ -78,7 +126,7 @@ export async function adminChallenge(app, id, tab, alive) {
   const tabs = [['details', 'Details'], ['leaderboard', 'Leaderboard & logs'], ['winners', 'Winners'], ['announce', 'Announcements']];
   const head = `<a href="#/admin" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← League HQ</a>
     <div class="row between" style="margin-top:10px"><h2 style="font-size:40px">${c.id === 'new' ? 'New challenge' : `${esc(c.emoji)} ${esc(c.title)}`}</h2>
-    ${c.id !== 'new' ? `<div class="row"><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span><a class="btn ghost sm" href="#/challenge/${c.id}">View as member ↗</a></div>` : ''}</div>
+    ${c.id !== 'new' ? `<div class="row"><span class="pill ${phase(c)}">${PHASE_LABEL[phase(c)]}</span><a class="btn ghost sm" href="#/challenge/${c.id}">View as member ↗</a><button class="btn sm" data-announce="challenge|${c.id}">✉️ Announce</button></div>` : ''}</div>
     ${c.id !== 'new' ? `<div class="tabs">${tabs.map(([k, l]) => `<a href="#/admin/challenge/${c.id}/${k}" class="${k === tab ? 'on' : ''}">${l}</a>`).join('')}</div>` : '<div style="height:22px"></div>'}
     <div id="tabbody"></div>`;
   app.innerHTML = head;
@@ -322,7 +370,7 @@ export async function adminMeetups(app, alive) {
     <section><h3 style="margin-bottom:12px">All meetups</h3>${data.length ? data.map((x) => { const n = nextOcc(x), rec = recurrenceLabel(x); return `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.title)}</b><span class="pill ${n ? 'active' : ''}">${n ? (rec ? 'Repeating' : 'Upcoming') : 'Past'}</span></div>
       <div class="small muted" style="margin:4px 0">${rec ? '🔁 ' + esc(rec) + '<br>' : ''}${n ? 'Next: ' + esc(fmtDT(n.start.toISOString())) : 'Last: ' + esc(fmtDT(x.starts_at))}${x.location ? ' · ' + esc(x.location) : ''}</div>
       <div class="small muted">${counts[x.id] || 0} RSVPs total</div>
-      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No meetups yet.</div>'}</section></div>`;
+      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><button class="btn ghost sm" data-announce="meetup|${x.id}">✉️ Announce</button><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No meetups yet.</div>'}</section></div>`;
 
     blob = null;
     app.querySelector('#mtphoto').onchange = async (ev3) => { const f = ev3.target.files[0]; if (!f) return; try { blob = await fitPhoto(f, 1280); const im = app.querySelector('#mtprev'); im.src = URL.createObjectURL(blob); im.hidden = false; } catch (er) { toast(er.message, 'err'); } };
@@ -392,7 +440,7 @@ export async function adminEvents(app, alive) {
         <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add event'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel editing</button>' : ''}</div></div></form></section>
     <section><h3 style="margin-bottom:12px">All events</h3>${ev.data.length ? ev.data.map((x) => { const n = cnt[x.id] || { going: 0, interested: 0 }, up = (x.ends_on || x.starts_on) >= t; return `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.emoji)} ${esc(x.title)}</b><span class="pill ${up ? 'active' : ''}">${x.published ? (up ? 'Upcoming' : 'Past') : 'Draft'}</span></div>
       <div class="small muted" style="margin:4px 0">${esc(fmtEventDates(x.starts_on, x.ends_on))}${x.location ? ' · ' + esc(x.location) : ''}</div><div class="small muted">${n.going} going · ${n.interested} interested</div>
-      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><a class="btn ghost sm" href="#/event/${x.id}">View ↗</a><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No events yet.</div>'}</section></div>`;
+      <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><a class="btn ghost sm" href="#/event/${x.id}">View ↗</a><button class="btn ghost sm" data-announce="event|${x.id}">✉️ Announce</button><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No events yet.</div>'}</section></div>`;
     blob = null;
     app.querySelector('#evphoto').onchange = async (ev3) => { const f = ev3.target.files[0]; if (!f) return; try { blob = await fitPhoto(f, 1280); const im = app.querySelector('#evprev'); im.src = URL.createObjectURL(blob); im.hidden = false; } catch (er) { toast(er.message, 'err'); } };
     const linksEl = app.querySelector('#links');

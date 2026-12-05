@@ -101,8 +101,10 @@ async function applyPendingRsvp(kind, id, date = '') {
   stash.del('rsvp');
   let error;
   if (kind === 'meetup') { ({ error } = await sb.from('rsvps').insert({ meetup_id: id, occurs_on: p.date || date, user_id: ctx.user.id })); if (error?.code === '23505') error = null; }
+  else if (kind === 'challenge') { ({ error } = await sb.from('challenge_participants').insert({ challenge_id: id, user_id: ctx.user.id })); if (error?.code === '23505') error = null; }
   else ({ error } = await sb.from('event_attendees').upsert({ event_id: id, user_id: ctx.user.id, status: 'going' }, { onConflict: 'event_id,user_id' }));
   if (error) { toast(error.message, 'err'); return; }
+  if (kind === 'challenge') { toast("You're in the challenge! 🌮"); return; }
   toast("You're in! Check your email for details 🌮");
   sb.functions.invoke('rsvp-confirm', { body: { kind, id, date: p.date || date } }).catch(() => {});
 }
@@ -470,6 +472,7 @@ export function linksBlock(c) {
 }
 
 async function challengeView(id, my) {
+  await applyPendingRsvp('challenge', id);
   const { data: c, error } = await sb.from('challenges').select('*').eq('id', id).maybeSingle();
   if (my !== tok) return; if (error) throw error;
   if (!c) { app.innerHTML = '<div class="empty">Challenge not found.</div>'; return; }
@@ -509,7 +512,7 @@ async function challengeView(id, my) {
     <div class="stats" style="margin-top:22px"><div class="stat"><b>${fmtRange(c.start_date, c.end_date).split(' – ')[0]}</b><span>Starts</span></div>
       <div class="stat"><b>${fmtDate(c.end_date)}</b><span>Ends</span></div>${facts}</div>
     ${goalBar}
-    <div class="row" style="margin-top:24px" id="joinbar">${joinBar(c, ph, joined)}</div></div>
+    <div class="row" style="margin-top:24px" id="joinbar">${joinBar(c, ph, joined)}${c.status !== 'draft' ? shareBtn('/s/challenge/' + c.id, c.title, 'ghost sm') : ''}</div></div>
 
   ${isPunch ? `<section class="section"><div class="card"><div class="row between" style="margin-bottom:6px"><h3>Your punch card</h3>
       <div class="stats"><div class="stat"><b style="color:var(--taco)">${punched.size}<span style="font-size:16px;color:var(--muted)"> / ${N}</span></b><span>Days punched</span></div>${myRank ? `<div class="stat"><b>${medal(myRank)}</b><span>Rank</span></div>` : ''}</div></div>
@@ -613,7 +616,7 @@ async function challengeView(id, my) {
 }
 function joinBar(c, ph, joined) {
   if (ph === 'ended') return '<span class="muted">This challenge has finished. Thanks for running!</span>';
-  if (!ctx.user) return '<button class="btn" data-join="join">Sign in to join</button>';
+  if (!ctx.user) return signupBtn('challenge', c.id, '', '').replace('Sign up to RSVP', 'Sign up to join') + signinNote('challenge', c.id);
   return joined
     ? `<span class="pill active">✓ You're in</span><button class="btn ghost sm" data-join="leave">Leave</button>`
     : '<button class="btn" data-join="join">Join this challenge</button>';
@@ -686,7 +689,7 @@ document.addEventListener('click', async (e) => {
   if (su) {
     e.preventDefault();
     const [kind, id, date] = su.dataset.signup.split('|');
-    stash.set('next', kind === 'meetup' ? `#/meetup/${id}${date ? '/' + date : ''}` : `#/event/${id}`);
+    stash.set('next', kind === 'meetup' ? `#/meetup/${id}${date ? '/' + date : ''}` : kind === 'challenge' ? `#/challenge/${id}` : `#/event/${id}`);
     stash.set('rsvp', { kind, id, date });
     if (su.dataset.mode === 'in') sessionStorage.removeItem('signup'); else sessionStorage.setItem('signup', '1');
     location.hash = '#/login';
