@@ -114,7 +114,7 @@ function authView(mode = 'in') {
   const up = mode === 'up', forgot = mode === 'forgot';
   app.innerHTML = `<div class="authbox card">
     <div class="center" style="margin-bottom:18px"><div class="emoji">🌮</div><h2 style="margin-top:8px">${forgot ? 'Reset password' : up ? 'Join the league' : 'Welcome back'}</h2>
-    <p class="muted small" style="margin-top:6px">${up ? 'Create an account to join challenges and log your loops.' : forgot ? "We'll email you a reset link." : 'Sign in to see your challenges.'}</p></div>
+    <p class="muted small" style="margin-top:6px">${up ? 'Create an account to join challenges and log your loops. Come to a group run and grab a free sticker.' : forgot ? "We'll email you a reset link." : 'Sign in to see your challenges.'}</p></div>
     ${forgot ? '' : `<div class="tabs"><a href="#" data-m="in" class="${up ? '' : 'on'}">Sign in</a><a href="#" data-m="up" class="${up ? 'on' : ''}">Create account</a></div>`}
     <div id="msg"></div>
     <form id="af">

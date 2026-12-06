@@ -44,6 +44,7 @@ Deno.serve(async (req) => {
   <div style="margin-top:22px;font-size:12px;letter-spacing:.14em;text-transform:uppercase;color:#c6f135">You're invited</div>
   <h1 style="margin:6px 0 14px;font-size:26px;line-height:1.2;color:#fff">Come run with us</h1>
   <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#d5ddd1">The Herriman Taco League is a trail running crew with loop challenges, group runs and a group chat. All paces welcome, and we'd love to have you.</p>
+  <p style="margin:0 0 12px;font-size:15px;line-height:1.6;color:#d5ddd1">Come to any group run and grab a free Taco League sticker.</p>
   ${message ? `<p style="margin:0 0 12px;padding:12px 14px;border-left:3px solid #ff8a1f;background:#0f1711;font-size:15px;line-height:1.6;color:#eef2e9">${esc(message).replace(/\n/g, "<br>")}</p>` : ""}
   <p style="margin:26px 0 8px"><a href="${esc(site)}/#/join" style="background:#ff8a1f;color:#1a1005;text-decoration:none;font-weight:700;padding:13px 22px;border-radius:10px;display:inline-block">Join the club</a></p>
   <p style="margin:12px 0 0;font-size:12px;color:#93a08f;word-break:break-all">Or paste this link: ${esc(site)}/#/join</p>
