@@ -251,7 +251,7 @@ async function homeView(my) {
     authed ? sb.from('challenge_participants').select('challenge_id').eq('user_id', ctx.user.id) : none,
     authed ? sb.from('loop_logs').select('challenge_id,loops,logged_on').eq('user_id', ctx.user.id) : none,
     sb.from('meetups').select('*').order('starts_at'),
-    sb.from('events').select('*').order('starts_on'),
+    sb.from('events').select('*').order('starts_on').order('title'),
     sb.from('announcements').select('*').is('challenge_id', null).order('created_at', { ascending: false }).limit(4),
     sb.rpc('league_stats'),
     sb.from('league_settings').select('*').eq('id', 1).maybeSingle(),
@@ -361,12 +361,12 @@ async function homeView(my) {
 async function eventsView(my) {
   const authed = !!ctx.user, none = { data: [] };
   const [mts, evs, rsv, att] = await Promise.all([
-    sb.from('meetups').select('*').order('starts_at'), sb.from('events').select('*').order('starts_on'),
+    sb.from('meetups').select('*').order('starts_at'), sb.from('events').select('*').order('starts_on').order('title'),
     authed ? sb.rpc('get_meetup_rsvps') : none, authed ? sb.rpc('get_event_attendees') : none,
   ]);
   if (my !== tok) return; if (mts.error) throw mts.error; if (evs.error) throw evs.error;
   const { rsOf, atOf } = rsvpMaps(rsv.data, att.data);
-  const up = (evs.data || []).filter(isUpcomingEvent), past = (evs.data || []).filter((e) => !isUpcomingEvent(e)).reverse().slice(0, 30);
+  const up = (evs.data || []).filter(isUpcomingEvent), past = (evs.data || []).filter((e) => !isUpcomingEvent(e)).sort((a, b) => b.starts_on.localeCompare(a.starts_on) || a.title.localeCompare(b.title)).slice(0, 30);
   const series = (mts.data || []).filter((m) => m.recurrence !== 'none' && (!m.recurrence_until || m.recurrence_until >= today()));
   const occs = upcomingOccurrences(mts.data || [], 90, 40);
   app.innerHTML = `<div class="cover" style="padding-bottom:0"><div class="eyebrow">What's happening</div><h1 style="font-size:clamp(34px,5vw,54px)">Events &amp; meetups</h1>

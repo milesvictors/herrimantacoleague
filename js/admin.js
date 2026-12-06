@@ -416,7 +416,7 @@ export async function adminEvents(app, alive) {
   const cnt = {}; (at.data || []).forEach((a) => { (cnt[a.event_id] ||= { going: 0, interested: 0 })[a.status]++; });
   let editing = null, blob = null; const t = today();
   const isUp = (x) => (x.ends_on || x.starts_on) >= t;
-  ev.data = [...ev.data.filter(isUp).sort((a, b) => a.starts_on.localeCompare(b.starts_on)), ...ev.data.filter((x) => !isUp(x)).sort((a, b) => b.starts_on.localeCompare(a.starts_on))];
+  ev.data = [...ev.data.filter(isUp).sort((a, b) => a.starts_on.localeCompare(b.starts_on) || a.title.localeCompare(b.title)), ...ev.data.filter((x) => !isUp(x)).sort((a, b) => b.starts_on.localeCompare(a.starts_on) || a.title.localeCompare(b.title))];
   const draw = () => {
     const e = editing || { title: '', category: 'race', emoji: '🏁', description: '', starts_on: '', ends_on: '', time_note: '', location: '', map_url: '', website_url: '', registration_url: '', registration_deadline: '', distances: '', cost: '', links: [], published: true };
     app.innerHTML = `${hqHead('events', 'Races, camps & big events')}
