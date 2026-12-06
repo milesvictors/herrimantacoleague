@@ -271,9 +271,11 @@ async function homeView(my) {
   const joined = new Set((parts.data || []).map((p) => p.challenge_id));
   const myLogs = logs.data || [], myTotals = {};
   myLogs.forEach((l) => { myTotals[l.challenge_id] = (myTotals[l.challenge_id] || 0) + Number(l.loops); });
-  const mineLive = list.filter((c) => joined.has(c.id) && ['active', 'upcoming'].includes(phase(c)));
-  const open = list.filter((c) => !joined.has(c.id) && ['active', 'upcoming'].includes(phase(c)));
-  const past = list.filter((c) => phase(c) === 'ended');
+  // soonest first: live challenges, then upcoming by start date; finished ones newest first
+  const byNext = (a, b) => (phase(a) === 'active' ? 0 : 1) - (phase(b) === 'active' ? 0 : 1) || a.start_date.localeCompare(b.start_date) || a.end_date.localeCompare(b.end_date);
+  const mineLive = list.filter((c) => joined.has(c.id) && ['active', 'upcoming'].includes(phase(c))).sort(byNext);
+  const open = list.filter((c) => !joined.has(c.id) && ['active', 'upcoming'].includes(phase(c))).sort(byNext);
+  const past = list.filter((c) => phase(c) === 'ended').sort((a, b) => b.end_date.localeCompare(a.end_date));
   const S = { tagline: '', about: '', links: [], why_we_run: '', partner_note: '', ...(set.data || {}) };
   const stats = (st.data && st.data[0]) || { members: 0, total_loops: 0, total_vert: 0, total_distance: 0, challenges: 0 };
   const occs = upcomingOccurrences(mts.data || [], 60, 4);
@@ -296,7 +298,7 @@ async function homeView(my) {
     const tot = Object.values(ms0).reduce((a, x) => a + x.total, 0);
     // spotlight the soonest challenges: live ones first, then upcoming by start date (up to 3)
     const spots = list.filter((c) => ['active', 'upcoming'].includes(phase(c)))
-      .sort((a, b) => (phase(a) === 'active' ? 0 : 1) - (phase(b) === 'active' ? 0 : 1) || a.start_date.localeCompare(b.start_date) || a.end_date.localeCompare(b.end_date)).slice(0, 3);
+      .sort(byNext).slice(0, 3);
     const spot = (c) => {
       const mt = metricOf(c), act = phase(c) === 'active', mine = joined.has(c.id), pc = c.kind === 'punchcard';
       const sub = mine
@@ -319,7 +321,7 @@ async function homeView(my) {
     <div class="card"><div class="emoji">⛰️</div><h3 style="margin:12px 0 6px">2. Stack the work</h3><p class="muted">Loops, vertical feet or miles. Log your progress and watch the leaderboard move.</p></div>
     <div class="card"><div class="emoji">🌮</div><h3 style="margin:12px 0 6px">3. Earn the tacos</h3><p class="muted">Badges, bragging rights, group runs and big events that end with good food.</p></div></div>`) : '';
 
-  const feat = !authed ? sec('Current & upcoming challenges', [...mineLive, ...open].length ? `<div class="grid g2">${open.concat(mineLive).map((c) => challengeCard(c, counts, null)).join('')}</div>` : '<div class="empty">The next challenge is coming soon. Join the club to get the email. 🌮</div>')
+  const feat = !authed ? sec('Current & upcoming challenges', [...mineLive, ...open].length ? `<div class="grid g2">${[...open, ...mineLive].sort(byNext).map((c) => challengeCard(c, counts, null)).join('')}</div>` : '<div class="empty">The next challenge is coming soon. Join the club to get the email. 🌮</div>')
     : (mineLive.length ? sec('Your challenges', `<div class="grid g2">${mineLive.map((c) => challengeCard(c, counts, myTotals[c.id] || 0)).join('')}</div>`) : '')
       + (open.length ? sec('Open to join', `<div class="grid g2">${open.map((c) => challengeCard(c, counts, null)).join('')}</div>`) : '');
 
