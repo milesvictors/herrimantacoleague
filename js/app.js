@@ -251,7 +251,7 @@ async function homeView(my) {
     authed ? sb.from('challenge_participants').select('challenge_id').eq('user_id', ctx.user.id) : none,
     authed ? sb.from('loop_logs').select('challenge_id,loops,logged_on').eq('user_id', ctx.user.id) : none,
     sb.from('meetups').select('*').order('starts_at'),
-    sb.from('events').select('*').order('starts_on').order('title'),
+    sb.from('events').select('*').eq('published', true).order('starts_on').order('title'),
     sb.from('announcements').select('*').is('challenge_id', null).order('created_at', { ascending: false }).limit(4),
     sb.rpc('league_stats'),
     sb.from('league_settings').select('*').eq('id', 1).maybeSingle(),
@@ -361,7 +361,7 @@ async function homeView(my) {
 async function eventsView(my) {
   const authed = !!ctx.user, none = { data: [] };
   const [mts, evs, rsv, att] = await Promise.all([
-    sb.from('meetups').select('*').order('starts_at'), sb.from('events').select('*').order('starts_on').order('title'),
+    sb.from('meetups').select('*').order('starts_at'), sb.from('events').select('*').eq('published', true).order('starts_on').order('title'),
     authed ? sb.rpc('get_meetup_rsvps') : none, authed ? sb.rpc('get_event_attendees') : none,
   ]);
   if (my !== tok) return; if (mts.error) throw mts.error; if (evs.error) throw evs.error;
@@ -389,6 +389,7 @@ async function eventView(id, my) {
   const mine = at.find((a) => a.user_id === ctx.user?.id)?.status || '';
   const fact = (k, v) => v ? `<div class="stat"><b style="font-size:20px">${v}</b><span>${k}</span></div>` : '';
   app.innerHTML = `<a href="#/events" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← Events &amp; meetups</a>
+  ${e.published === false ? '<div class="err" style="margin-top:14px">Draft preview. Only admins can see this event until it is published.</div>' : ''}
   <div class="cover">${isHttp(e.image_url) ? `<img src="${esc(e.image_url)}" alt="" style="width:100%;max-height:340px;object-fit:cover;border-radius:16px;margin-bottom:18px">` : ''}<div class="row" style="gap:14px"><span class="emoji" style="font-size:48px">${esc(e.emoji || cemoji)}</span><span class="pill upcoming">${cemoji} ${clabel}</span></div>
     <h1 style="margin-top:12px">${esc(e.title)}</h1>
     <div class="stats" style="margin-top:22px">${fact('When', esc(fmtEventDates(e.starts_on, e.ends_on)))}${fact('Time', esc(e.time_note))}${fact('Where', esc(e.location))}${fact('Distances', esc(e.distances))}${fact('Cost', esc(e.cost))}${fact('Register by', e.registration_deadline ? esc(fmtDate(e.registration_deadline, { month: 'short', day: 'numeric', year: 'numeric' })) : '')}</div>
