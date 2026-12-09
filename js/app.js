@@ -529,8 +529,8 @@ async function challengeView(id, my) {
 
   ${isPunch ? `<section class="section"><div class="card"><div class="row between" style="margin-bottom:6px"><h3>Your punch card</h3>
       <div class="stats"><div class="stat"><b style="color:var(--taco)">${punched.size}<span style="font-size:16px;color:var(--muted)"> / ${N}</span></b><span>Days punched</span></div>${myRank ? `<div class="stat"><b>${medal(myRank)}</b><span>Rank</span></div>` : ''}</div></div>
-    <p class="small muted" style="margin:0 0 14px">${strict ? `Strict card: day N is run on the Nth date, starting ${esc(fmtDate(c.start_date))}. Each run must be at least as far as its day number (${esc(mt.unit)}).${c.one_per_day ? ' One punch per calendar day.' : ''}`
-      : `Mix and match: pick any day on the card and punch it with a run of at least that distance, on any date in the challenge. For example, a 12 ${esc(mt.unit)} run can punch day 12 or any lower day.${c.one_per_day ? ' You can only punch one day per calendar date, no matter how many runs you do that day.' : ''}`}</p>
+    <p class="small muted" style="margin:0 0 14px">${strict ? `Strict card: day N is run on the Nth date, starting ${esc(fmtDate(c.start_date))}. Each run must be at least as far as its day number (${esc(mt.unit)}).${c.one_per_day ? ' One punch per calendar day, and several runs, walks or hikes that day can be added together.' : ''}`
+      : `Mix and match: pick any day on the card and punch it with a run of at least that distance, on any date in the challenge. For example, a 12 ${esc(mt.unit)} run can punch day 12 or any lower day.${c.one_per_day ? ' You can only punch one day per calendar date. Several runs, walks or hikes on the same date can be added together to reach the distance.' : ''}`}</p>
     <div class="punchgrid">${Array.from({ length: N }, (_, i) => i + 1).map((n) => { const l = punched.get(n), locked = !l && strict && dayKey(n) > today();
       return `<button type="button" class="punch ${l ? 'done' : ''} ${locked ? 'locked' : ''}" data-slot="${n}" title="${l ? 'Punched' : locked ? 'Opens ' + fmtDate(dayKey(n)) : 'Punch day ' + n}"><span class="pn">${n}</span><span class="pm">${l ? fmtN(l.loops) + ' ' + esc(mt.unit) : strict ? esc(fmtDate(dayKey(n))) : esc(mt.unit)}</span></button>`; }).join('')}</div>
     <div id="punchpane" style="margin-top:16px"></div>
@@ -600,9 +600,10 @@ async function challengeView(id, my) {
     const maxDate = c.end_date < today() ? c.end_date : today();
     pane.innerHTML = `<form id="pf" class="card" style="background:#0f1711"><h3 style="margin-bottom:10px">Punch day ${n}</h3><div class="fgrid">
       <div><label>Distance (${esc(mt.unit)}, at least ${n})</label><input name="loops" type="number" min="${n}" max="200" step="${mt.step}" value="${n}" required></div>
-      <div><label>Date of the run</label><input name="logged_on" type="date" min="${strict ? dayKey(n) : c.start_date}" max="${strict ? dayKey(n) : maxDate}" value="${strict ? dayKey(n) : maxDate}" ${strict ? 'readonly' : ''} required></div>
+      <div><label>Date</label><input name="logged_on" type="date" min="${strict ? dayKey(n) : c.start_date}" max="${strict ? dayKey(n) : maxDate}" value="${strict ? dayKey(n) : maxDate}" ${strict ? 'readonly' : ''} required></div>
       <div><label>Strava activity link (optional)</label><input name="strava_url" type="url" placeholder="https://strava.com/activities/…"></div>
       <div><label>Note (optional)</label><input name="note" maxlength="140" placeholder="Cold, dark, and worth it"></div></div>
+      ${c.one_per_day ? `<p class="small muted" style="margin:10px 0 0">Did more than one activity that day? Enter the combined total, like a 2 mile run plus a 1.5 mile walk. Mention it in the note if you like.</p>` : ''}
       <button class="btn lime" style="margin-top:12px">🎟 Punch day ${n}</button></form>`;
     pane.querySelector('#pf').addEventListener('submit', async (ev) => {
       ev.preventDefault(); const f = formObj(ev.target);
