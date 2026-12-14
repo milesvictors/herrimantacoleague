@@ -369,7 +369,7 @@ export async function adminMeetups(app, alive) {
       <div class="row"><button class="btn">${editing ? 'Save changes' : 'Add meetup'}</button>${editing ? '<button type="button" class="btn ghost" id="cancel">Cancel editing</button>' : ''}</div></form></section>
     <section><h3 style="margin-bottom:12px">All meetups</h3>${data.length ? data.map((x) => { const n = nextOcc(x), rec = recurrenceLabel(x); return `<div class="card" style="margin-bottom:12px"><div class="row between"><b>${esc(x.title)}</b><span class="pill ${n ? 'active' : ''}">${n ? (rec ? 'Repeating' : 'Upcoming') : 'Past'}</span></div>
       <div class="small muted" style="margin:4px 0">${rec ? '🔁 ' + esc(rec) + '<br>' : ''}${n ? 'Next: ' + esc(fmtDT(n.start.toISOString())) : 'Last: ' + esc(fmtDT(x.starts_at))}${x.location ? ' · ' + esc(x.location) : ''}</div>
-      <div class="small muted">${counts[x.id] || 0} RSVPs total</div>
+      <div class="small muted">${counts[x.id] || 0} RSVPs total${x.host_name ? ' · posted by ' + esc(x.host_name) : ''}</div>
       <div class="row" style="margin-top:8px"><button class="btn ghost sm" data-edit="${x.id}">Edit</button><button class="btn ghost sm" data-announce="meetup|${x.id}">✉️ Announce</button><button class="btn danger sm" data-del="${x.id}">Delete</button></div></div>`; }).join('') : '<div class="empty">No meetups yet.</div>'}</section></div>`;
 
     blob = null;
@@ -562,31 +562,45 @@ const csvDownload = (name, rows) => {
 export async function adminMembers(app, alive) {
   const [pr, cur, parts] = await Promise.all([
     sb.from('profiles').select('*').order('created_at', { ascending: false }),
-    sb.from('league_settings').select('terms_version').eq('id', 1).maybeSingle(),
+    sb.from('league_settings').select('terms_version,member_meetups').eq('id', 1).maybeSingle(),
     sb.from('challenge_participants').select('user_id'),
   ]);
   if (!alive()) return; if (pr.error) throw pr.error;
-  const ver = cur.data?.terms_version || 1, joined = {};
+  const ver = cur.data?.terms_version || 1, joined = {}; let hostingOn = cur.data?.member_meetups !== false;
   (parts.data || []).forEach((p) => { joined[p.user_id] = (joined[p.user_id] || 0) + 1; });
   let q = '';
   const draw = () => {
     const list = pr.data.filter((m) => !q || `${m.display_name} ${m.email}`.toLowerCase().includes(q));
     app.querySelector('#mlist').innerHTML = list.length ? `<div class="card" style="padding:8px 14px;overflow:auto"><table><thead><tr><th>Member</th><th>Joined</th><th>Challenges</th><th>Waiver</th><th></th></tr></thead><tbody>
-      ${list.map((m) => `<tr><td><div class="row" style="gap:10px;flex-wrap:nowrap">${avatarHtml(m.display_name, m.avatar_url, 'sm')}<div><b>${esc(m.display_name)}</b>${m.muted ? ' <span class="pill">Muted</span>' : ''}<div class="muted small">${esc(m.email)}</div></div></div></td>
+      ${list.map((m) => `<tr><td><div class="row" style="gap:10px;flex-wrap:nowrap">${avatarHtml(m.display_name, m.avatar_url, 'sm')}<div><b>${esc(m.display_name)}</b>${m.muted ? ' <span class="pill">Muted</span>' : ''}${m.can_host === false ? ' <span class="pill">No hosting</span>' : ''}<div class="muted small">${esc(m.email)}</div></div></div></td>
         <td class="muted small">${fmtDate(m.created_at.slice(0, 10), { month: 'short', day: 'numeric', year: 'numeric' })}</td><td class="num">${joined[m.id] || 0}</td>
         <td class="small">${m.accepted_terms_version >= ver ? `<span title="${esc(m.waiver_signed_name)}">✓ ${esc(m.waiver_signed_name || '')}</span>` : '<span class="muted">Not yet</span>'}</td>
-        <td class="num" style="white-space:nowrap"><button class="btn ghost sm" data-mute="${m.id}">${m.muted ? 'Unmute' : 'Mute'}</button> <button class="btn danger sm" data-rm="${m.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No one matches.</div>';
+        <td class="num" style="white-space:nowrap"><button class="btn ghost sm" data-mute="${m.id}">${m.muted ? 'Unmute' : 'Mute'}</button> <button class="btn ghost sm" data-host="${m.id}">${m.can_host === false ? 'Allow hosting' : 'Stop hosting'}</button> <button class="btn danger sm" data-rm="${m.id}">Remove</button></td></tr>`).join('')}</tbody></table></div>` : '<div class="empty">No one matches.</div>';
   };
   app.innerHTML = `${hqHead('members', 'Members')}
+  <div class="card" style="margin-top:18px"><label class="check" style="margin:0"><input type="checkbox" id="hostall" ${hostingOn ? 'checked' : ''}> Members can post their own group runs</label>
+    <div class="small muted" style="margin-top:6px">On by default so people can organize runs together. Switch it off to pause hosting for everyone, or use <b>Stop hosting</b> on a member below. Members can edit or delete only their own group runs, and you can always edit or delete any of them under Meetups.</div></div>
   <div class="row between" style="margin:18px 0 12px"><input id="msearch" type="search" placeholder="Search name or email…" style="max-width:340px">
     <div class="row"><span class="muted small" id="mcount">${pr.data.length} members</span><button class="btn ghost sm" id="mcsv">⬇ Export CSV</button></div></div>
   <div id="mlist"></div>
   <p class="muted small" style="margin-top:12px"><b>Mute</b> stops someone from posting in chat or the Trail Log (they can still read). <b>Remove</b> deletes their account and everything they posted. This can't be undone.</p>`;
   draw();
+  app.querySelector('#hostall').onchange = async (e) => {
+    const on = e.target.checked;
+    const { error } = await sb.from('league_settings').update({ member_meetups: on }).eq('id', 1);
+    if (error) { e.target.checked = !on; return toast(error.message, 'err'); }
+    hostingOn = on; toast(on ? 'Members can post group runs' : 'Member group runs are off');
+  };
   app.querySelector('#msearch').oninput = (e) => { q = e.target.value.trim().toLowerCase(); draw(); };
   app.querySelector('#mcsv').onclick = () => csvDownload('members.csv', [['Name', 'Email', 'Joined', 'Waiver version', 'Signed name', 'Weekly recap', 'Announcements'],
     ...pr.data.map((m) => [m.display_name, m.email, m.created_at.slice(0, 10), m.accepted_terms_version, m.waiver_signed_name, m.recap_opt_in ? 'yes' : 'no', m.email_opt_in ? 'yes' : 'no'])]);
   app.onclick = async (e) => {
+    const hb = e.target.closest('[data-host]');
+    if (hb) {
+      const m = pr.data.find((x) => x.id === hb.dataset.host), to = m.can_host === false;
+      const { error } = await sb.from('profiles').update({ can_host: to }).eq('id', m.id);
+      if (error) return toast(error.message, 'err'); m.can_host = to; toast(to ? `${m.display_name} can host group runs` : `${m.display_name} can no longer post group runs`); draw();
+    }
     const mb = e.target.closest('[data-mute]'), rb = e.target.closest('[data-rm]');
     if (mb) {
       const m = pr.data.find((x) => x.id === mb.dataset.mute), to = !m.muted;

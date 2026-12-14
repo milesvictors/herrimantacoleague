@@ -64,3 +64,8 @@ Each challenge can have a theme (holidays, seasons and vibes) chosen in Admin �
 ## Announcing and sharing
 
 Challenges, events and meetups can all be shared with a link (`/s/challenge/ID`, `/s/event/ID`, `/s/meetup/ID/DATE`). A non-member who opens one signs up, accepts the terms, and lands back on the page with their join or RSVP applied. In Admin, the **✉️ Announce** button on a challenge, event or meetup opens a dialog that emails all members with announcement emails on, plus any extra addresses you add for people who are not members yet. It can send you a test first. The `promote` function does the sending and `promo_sends` records each send.
+
+### Member-hosted group runs (migration 020)
+Members can post their own group runs (meetups) from the Events page and edit or delete their own. It is on by default.
+Admins can switch it off for everyone (checkbox at the top of Admin > Members) or for one person ("Stop hosting" on their row).
+Limits for non-admins: 5 posts per rolling 24 hours, short field lengths, no photos. Admins can still edit or delete any meetup.

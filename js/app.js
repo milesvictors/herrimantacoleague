@@ -1,5 +1,5 @@
 import { sb, configured, ctx, esc, richText, inline, today, fmtDate, fmtRange, fmtN, initials, phase, PHASE_LABEL,
-  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, avatarHtml, squarePhoto, fitPhoto, computeStats, BADGES, METRICS, metricOf, themeOf, themeVars, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS } from './lib.js';
+  toast, stravaInfo, stravaEmbedHtml, mountStrava, isHttp, formObj, fmtDT, timeAgo, eventIcs, nameColor, avatarHtml, squarePhoto, fitPhoto, computeStats, BADGES, METRICS, metricOf, themeOf, themeVars, fmtAmt, occurrences, recurrenceLabel, fmtEventDates, eventAllDayIcs, EVENT_CATS, toLocalInput } from './lib.js';
 import { adminOverview, adminChallenge, adminMeetups, adminEvents, adminNews, adminInvite, adminEmails, adminMembers, adminModeration, adminGear, adminClub } from './admin.js';
 
 const app = document.getElementById('app');
@@ -357,14 +357,56 @@ async function homeView(my) {
   bindRsvp(); bindFeed(document.getElementById('homefeed'));
 }
 
+/* ---------------- member-hosted group runs ---------------- */
+function hostForm(m) {
+  const e = m || { title: '', description: '', starts_at: '', location: '', map_url: '', recurrence: 'none', recurrence_until: '', duration_min: 90 };
+  const ov = document.createElement('div'); ov.className = 'modal';
+  ov.innerHTML = `<div class="modalbox card"><div class="row between"><h3>${m ? 'Edit your group run' : '🏃 Post a group run'}</h3><button class="btn ghost sm" data-close type="button">Close</button></div>
+    <form id="hf" style="margin-top:12px">
+      <div class="field"><label>Title</label><input name="title" required maxlength="80" value="${esc(e.title)}" placeholder="Saturday morning trail run"></div>
+      <div class="fgrid"><div><label>Date &amp; time</label><input type="datetime-local" name="starts_at" required value="${e.starts_at ? toLocalInput(e.starts_at) : ''}"></div>
+        <div><label>Meeting spot</label><input name="location" maxlength="120" value="${esc(e.location)}" placeholder="Trailhead, parking lot, cafe"></div></div>
+      <div class="fgrid" style="margin-top:14px"><div><label>Repeats</label><select name="recurrence">${[['none', 'Does not repeat'], ['weekly', 'Every week'], ['biweekly', 'Every 2 weeks'], ['monthly', 'Monthly (same weekday)']].map(([v, l]) => `<option value="${v}" ${e.recurrence === v ? 'selected' : ''}>${l}</option>`).join('')}</select></div>
+        <div><label>Repeat until (optional)</label><input type="date" name="recurrence_until" value="${e.recurrence_until || ''}"></div>
+        <div><label>Length (minutes)</label><input type="number" name="duration_min" min="15" step="15" value="${e.duration_min || 90}"></div></div>
+      <div class="field" style="margin-top:14px"><label>Map or Strava route link (optional)</label><input name="map_url" type="url" value="${esc(e.map_url)}" placeholder="https://www.strava.com/routes/…"></div>
+      <div class="field"><label>Details</label><textarea name="description" maxlength="1000" placeholder="Pace, distance, what to bring, where we eat after…">${esc(e.description)}</textarea></div>
+      <div class="row"><button class="btn">${m ? 'Save changes' : 'Post group run'}</button>${m ? '<button type="button" class="btn danger" id="hdel">Delete</button>' : ''}</div>
+      <p class="small muted" style="margin:10px 0 0">Everyone in the club will see this and can RSVP. Please keep it friendly and be at the spot on time.</p>
+    </form></div>`;
+  document.body.appendChild(ov);
+  const close = () => ov.remove();
+  ov.addEventListener('click', (ev) => { if (ev.target === ov || ev.target.closest('[data-close]')) close(); });
+  ov.querySelector('#hdel')?.addEventListener('click', async () => {
+    if (!confirm('Delete this group run and its RSVPs?')) return;
+    const { error } = await sb.from('meetups').delete().eq('id', m.id);
+    if (error) return toast(error.message, 'err'); toast('Deleted'); close(); location.hash = '#/events'; route();
+  });
+  ov.querySelector('#hf').addEventListener('submit', async (ev) => {
+    ev.preventDefault(); const f = formObj(ev.target);
+    if (f.map_url && !isHttp(f.map_url)) return toast('Link must start with http(s)://', 'err');
+    const start = new Date(f.starts_at);
+    if (f.recurrence !== 'none' && f.recurrence_until && f.recurrence_until < f.starts_at.slice(0, 10)) return toast('"Repeat until" must be after the first date', 'err');
+    const row = { title: f.title.trim(), starts_at: start.toISOString(), location: f.location.trim(), map_url: f.map_url.trim(), description: f.description,
+      recurrence: f.recurrence, recurrence_until: f.recurrence !== 'none' && f.recurrence_until ? f.recurrence_until : null, duration_min: Number(f.duration_min) || 90 };
+    const btn = ev.target.querySelector('button.btn'); btn.disabled = true;
+    const r = m ? await sb.from('meetups').update(row).eq('id', m.id).select('id').maybeSingle() : await sb.from('meetups').insert(row).select('id').single();
+    btn.disabled = false;
+    if (r.error) return toast(r.error.message, 'err');
+    if (!r.data) return toast('You no longer have permission to change this.', 'err');
+    toast(m ? 'Saved ✓' : 'Group run posted 🌮'); close(); location.hash = '#/meetup/' + r.data.id; route();
+  });
+}
+
 /* ---------------- events & meetups page ---------------- */
 async function eventsView(my) {
   const authed = !!ctx.user, none = { data: [] };
-  const [mts, evs, rsv, att] = await Promise.all([
+  const [mts, evs, rsv, att, hostOk] = await Promise.all([
     sb.from('meetups').select('*').order('starts_at'), sb.from('events').select('*').eq('published', true).order('starts_on').order('title'),
-    authed ? sb.rpc('get_meetup_rsvps') : none, authed ? sb.rpc('get_event_attendees') : none,
+    authed ? sb.rpc('get_meetup_rsvps') : none, authed ? sb.rpc('get_event_attendees') : none, authed ? sb.rpc('can_host_meetups') : none,
   ]);
   if (my !== tok) return; if (mts.error) throw mts.error; if (evs.error) throw evs.error;
+  const canHost = authed && hostOk.data === true;
   const { rsOf, atOf } = rsvpMaps(rsv.data, att.data);
   const up = (evs.data || []).filter(isUpcomingEvent), past = (evs.data || []).filter((e) => !isUpcomingEvent(e)).sort((a, b) => b.starts_on.localeCompare(a.starts_on) || a.title.localeCompare(b.title)).slice(0, 30);
   const series = (mts.data || []).filter((m) => m.recurrence !== 'none' && (!m.recurrence_until || m.recurrence_until >= today()));
@@ -373,8 +415,9 @@ async function eventsView(my) {
     <p class="muted" style="max-width:640px;margin-top:10px">Races, camps and trips are <b>events</b>. Regular group runs and taco hangs are <b>meetups</b>.</p></div>
     <section class="section"><h2 style="margin-bottom:14px">🏁 Races &amp; big events</h2>${up.length ? `<div class="grid g2">${up.map((e) => eventCardHtml(e, atOf(e))).join('')}</div>` : '<div class="empty">No big events on the calendar yet. Stay tuned!</div>'}</section>
     ${series.length ? `<section class="section"><h2 style="margin-bottom:14px">🔁 Regular meetups</h2><div class="row">${series.map((m) => `<div class="card" style="padding:14px 18px"><b>${esc(m.title)}</b><div class="small muted">${esc(recurrenceLabel(m))} · ${esc(new Date(m.starts_at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }))}${m.location ? ' · ' + esc(m.location) : ''}</div></div>`).join('')}</div></section>` : ''}
-    <section class="section"><h2 style="margin-bottom:14px">🌮 Upcoming meetups</h2>${occs.length ? `<div class="stack">${occs.map((o) => meetupHtml(o, rsOf(o))).join('')}</div>` : '<div class="empty">No meetups scheduled yet.</div>'}</section>
+    <section class="section"><div class="row between" style="margin-bottom:14px"><h2>🌮 Upcoming meetups</h2>${canHost ? '<button class="btn sm" id="hostbtn">+ Post a group run</button>' : ''}</div>${occs.length ? `<div class="stack">${occs.map((o) => meetupHtml(o, rsOf(o))).join('')}</div>` : '<div class="empty">No meetups scheduled yet.</div>'}</section>
     ${past.length ? `<section class="section"><h2 style="margin-bottom:14px">Past events</h2><div class="card" style="padding:8px 14px"><table><tbody>${past.map((e) => `<tr><td>${esc(e.emoji)} <a href="#/event/${e.id}">${esc(e.title)}</a></td><td class="muted small">${esc(fmtEventDates(e.starts_on, e.ends_on))}</td><td class="muted small">${esc(e.location)}</td></tr>`).join('')}</tbody></table></div></section>` : ''}`;
+  document.getElementById('hostbtn')?.addEventListener('click', () => hostForm(null));
   bindRsvp();
 }
 
@@ -410,7 +453,7 @@ async function eventView(id, my) {
 async function meetupView(id, date, my) {
   const authed = !!ctx.user;
   if (authed) await applyPendingRsvp('meetup', id, date);
-  const [mr, rsv] = await Promise.all([sb.from('meetups').select('*').eq('id', id).maybeSingle(), authed ? sb.rpc('get_meetup_rsvps') : { data: [] }]);
+  const [mr, rsv, hostOk] = await Promise.all([sb.from('meetups').select('*').eq('id', id).maybeSingle(), authed ? sb.rpc('get_meetup_rsvps') : { data: [] }, authed ? sb.rpc('can_host_meetups') : { data: false }]);
   if (my !== tok) return; if (mr.error) throw mr.error;
   const m = mr.data; if (!m) { app.innerHTML = '<div class="empty">Meetup not found.</div>'; return; }
   const { rsOf } = rsvpMaps(rsv.data, []);
@@ -420,10 +463,13 @@ async function meetupView(id, date, my) {
   app.innerHTML = `<a href="#/events" class="muted small" style="text-decoration:none;display:inline-block;margin-top:22px">← Events &amp; meetups</a>
   <div class="cover">${isHttp(m.image_url) ? `<img src="${esc(m.image_url)}" alt="" style="width:100%;max-height:340px;object-fit:cover;border-radius:16px;margin-bottom:18px">` : ''}<div class="eyebrow">Group run / meetup</div><h1 style="margin-top:8px">${esc(m.title)}</h1>
     <p class="muted" style="margin-top:8px">${esc(recurrenceLabel(m) || 'One-time meetup')}${m.location ? ' · 📍 ' + esc(m.location) : ''}</p>
+    ${m.host_name ? `<p class="small muted" style="margin-top:4px">Hosted by ${esc(m.host_name)}</p>` : ''}
+    ${authed && m.created_by === ctx.user.id && hostOk.data === true ? '<button class="btn ghost sm" id="hostedit" style="margin-top:10px">Edit or delete my group run</button>' : ''}
     ${!authed ? `<div class="card" style="margin-top:18px"><b>New here?</b> Create a free account to RSVP and join the Herriman Taco League. ${first ? signupBtn('meetup', m.id, first.date, 'sm') : ''} ${first ? signinNote('meetup', m.id, first.date) : ''}</div>` : ''}</div>
   <section class="section">${first ? `<h2 style="margin-bottom:14px">${date && first.date === date ? 'This run' : 'Next run'}</h2><div class="stack">${meetupHtml(first, rsOf(first))}</div>`
     : '<div class="empty">No upcoming dates for this meetup right now.</div>'}</section>
   ${rest.length ? `<section class="section"><h2 style="margin-bottom:14px">More dates</h2><div class="stack">${rest.map((o) => meetupHtml(o, rsOf(o))).join('')}</div></section>` : ''}`;
+  document.getElementById('hostedit')?.addEventListener('click', () => hostForm(m));
   bindRsvp();
 }
 
