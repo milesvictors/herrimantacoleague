@@ -90,7 +90,7 @@ const stash = {
   del(k) { try { localStorage.removeItem('taco_' + k); } catch {} },
 };
 function needLogin() { stash.set('next', location.hash); location.hash = '#/login'; }
-const SHARE_BASE = 'https://tacoleague.milesvictors.com';
+const SHARE_BASE = 'https://tacoleaguerunning.com';
 const shareBtn = (path, title, cls = 'ghost sm') => `<button class="btn ${cls}" data-share="${esc(path)}" data-title="${esc(title)}">🔗 Share</button>`;
 const signupBtn = (kind, id, date = '', cls = 'sm') => `<button class="btn ${cls}" data-signup="${kind}|${id}|${date}">Sign up to RSVP</button>`;
 const signinNote = (kind, id, date = '') => `<span class="small muted">Already a member? <a href="#" data-signup="${kind}|${id}|${date}" data-mode="in">Sign in</a></span>`;

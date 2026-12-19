@@ -8,7 +8,7 @@ const hqHead = (on, title) => `<div class="cover" style="padding-bottom:0"><div 
 const STATUS_HELP = { draft: 'Hidden from members', published: 'Visible; members can join & log (within the dates)', completed: 'Closed, read-only' };
 
 /* ===================== announce by email ===================== */
-const SITE = 'https://tacoleague.milesvictors.com';
+const SITE = 'https://tacoleaguerunning.com';
 async function openAnnounce(kind, id) {
   const table = { challenge: 'challenges', event: 'events', meetup: 'meetups' }[kind];
   const [it, cnt, last] = await Promise.all([

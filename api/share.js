@@ -3,7 +3,7 @@
    read the Open Graph tags; people are sent straight on to the site. */
 const URL_ = 'https://dzgewtcpgwltavlaogru.supabase.co';
 const KEY = 'sb_publishable_eY1wCoobUp_sF385GddXkA_49Rk_WR5';
-const SITE = 'https://tacoleague.milesvictors.com';
+const SITE = 'https://tacoleaguerunning.com';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const UUID = /^[0-9a-f-]{36}$/i, DAY = /^\d{4}-\d{2}-\d{2}$/;
 
